@@ -9,7 +9,7 @@
  1. Bringing everything up to date so that it works
  2. Developing it
 
-I don't want to do #1 yet.  It's no fun.  So I've created this project to run some experiments regarding #2.  Of course starting with the [6502](https://github.com/rossdrew/EmuRoxLab/tree/main/src/main/java/com/rox/cpu) and of course making sure we build [great regression testing](https://github.com/rossdrew/EmuRoxLab/tree/main/src/test/java) in from the start.  
+I don't want to do #1 yet.  It's no fun.  So I've created this project to run some experiments regarding #2.  With all the same ethos as EmuRox except this one is AI powered. EmuRox was for me to build the best quality codebase I could. This is the same thing, at AI pace.  Different skillsets, so different repos.
 
 # How am I using AI
 
