@@ -204,7 +204,7 @@ public class MOS6502IntegrationTest {
                 env);
         final MOS6502 cpu = new MOS6502(bus, env);
 
-        env.setIRQLine(true); //fires before the very first NOP, since I defaults to false
+        env.setIRQLine(true); //polled during the first NOP, since I defaults to false
 
         runUntil(cpu, () -> env.getX() == 1);
         env.setIRQLine(false); //acknowledge so the 3 NOPs + BRK can run uninterrupted
@@ -248,10 +248,11 @@ public class MOS6502IntegrationTest {
         env.setPC(0x8000);
         final MOS6502 cpu = new MOS6502(bus, env);
 
-        env.setIRQLine(true); //I defaults to false, so this is serviced immediately
+        ram.write(0x8000, MOS6502OpCode.NOP_IMP.getId());
+        env.setIRQLine(true); //I defaults to false, so this is polled during the NOP
 
-        for (int i = 0; i < 7; i++) {
-            cpu.tick(); //full 7-cycle hardware interrupt sequence
+        for (int i = 0; i < 2 + 7; i++) {
+            cpu.tick(); //NOP, then the full 7-cycle hardware interrupt sequence
         }
 
         final int pushedStatusAddress = 0x0100 | ((env.getStackPointer() + 1) & 0xFF);

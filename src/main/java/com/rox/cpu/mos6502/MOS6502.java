@@ -38,6 +38,14 @@ public class MOS6502 implements ClockWatcher {
     private MOS6502Environment environment;
     private MOS6502ALU alu;
     private int stallCycles;
+    /** Interrupt line state latched at the end of the current instruction's second-to-last cycle */
+    private boolean interruptPolled;
+    /** Running an NMI/IRQ entry sequence, which doesn't poll */
+    private boolean inInterruptSequence;
+    /** Current instruction is a relative branch, with its own polling points */
+    private boolean branchInstruction;
+    /** Cycle within the current instruction, the fetch being cycle 1 */
+    private int instructionCycle;
 
     public MOS6502Environment getEnvironmentSnapshot(){
         return environment.clone();
@@ -161,8 +169,14 @@ public class MOS6502 implements ClockWatcher {
         alu = new MOS6502ALU(environment); //the ALU reads/writes flags through its own environment reference
         opsInTicksStack.clear();
         stallCycles = 0;
+        inInterruptSequence = false;
+        interruptPolled = environment.hasPendingInterrupt(); //not captured; assume seen in time
     }
 
+    /**
+     * One CPU cycle. Interrupts are taken at an instruction boundary only if the lines were
+     * polled pending at the end of the instruction's second-to-last cycle (nesdev CPU_interrupts).
+     */
     @Override
     public void tick() {
         if (stallCycles > 0){
@@ -170,18 +184,49 @@ public class MOS6502 implements ClockWatcher {
             return;
         }
         if (opsInTicksStack.isEmpty()){
-            if (environment.hasPendingInterrupt()){
+            if (interruptPolled){
+                interruptPolled = false;
+                inInterruptSequence = true;
                 // Mirrors fetchNextOp(): the cycle that schedules the sequence also performs its first tick's work
                 stackMicroOperations(environment.consumeNMI() ? NMI_SEQUENCE : IRQ_SEQUENCE);
                 executeNextInstructionInStack();
                 performAdditionalRequestedMicroOp();
-            } else {
-                stackMicroOperations(fetchNextOp());
+                return;
             }
+            inInterruptSequence = false;
+            stackMicroOperations(fetchNextOp());
+            instructionCycle = 1;
+            branchInstruction = isBranch(environment.getIR());
         } else {
             executeNextInstructionInStack();
             performAdditionalRequestedMicroOp();
+            instructionCycle++;
         }
+        if (!inInterruptSequence){
+            pollInterrupts();
+        }
+    }
+
+    /**
+     * Latch the interrupt lines when one cycle remains. Branches poll at the end of cycle 1 and,
+     * if taken across a page, again before the PCH fixup (OR'd) - never before a taken branch's 3rd cycle.
+     */
+    private void pollInterrupts() {
+        if (opsInTicksStack.size() != 1){
+            return;
+        }
+        if (!branchInstruction){
+            interruptPolled = environment.hasPendingInterrupt();
+        } else if (instructionCycle == 1){
+            interruptPolled = environment.hasPendingInterrupt();
+        } else if (instructionCycle == 3){
+            interruptPolled |= environment.hasPendingInterrupt();
+        }
+    }
+
+    /** BPL/BMI/BVC/BVS/BCC/BCS/BNE/BEQ: opcodes $10, $30 ... $F0 */
+    private static boolean isBranch(final int opcode) {
+        return (opcode & 0x1F) == 0x10;
     }
 
     private MOS6502OpCode fetchNextOp() {

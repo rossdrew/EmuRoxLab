@@ -86,10 +86,10 @@ public class MOS6502Test {
         final MOS6502 localCpu = new MOS6502(bus, env);
         when(bus.fetch()).thenReturn(MOS6502OpCode.NOP_IMP.getId());
 
-        localCpu.tick(); //fetch NOP_IMP
+        env.setIRQLine(true);
+        localCpu.tick(); //fetch NOP_IMP, IRQ polled at the end of this (second-to-last) cycle
         localCpu.tick(); //execute NOP_IMP's single (empty) tick, stack now empty
 
-        env.setIRQLine(true);
         for (int i = 0; i < 7; i++) {
             localCpu.tick(); //service the 7-cycle interrupt sequence
         }
@@ -102,9 +102,10 @@ public class MOS6502Test {
     public void servicingIRQSetsInterruptDisableFlagAndConsumesNMISeparately(){
         final MOS6502Environment env = new MOS6502Environment();
         final MOS6502 localCpu = new MOS6502(bus, env);
+        when(bus.fetch()).thenReturn(MOS6502OpCode.NOP_IMP.getId());
         localCpu.setIRQLine(true);
 
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 2 + 7; i++) { //NOP polls the IRQ, then the 7-cycle sequence
             localCpu.tick();
         }
 
@@ -115,10 +116,11 @@ public class MOS6502Test {
     public void nmiServicedInPreferenceToPendingIRQ(){
         final MOS6502Environment env = new MOS6502Environment();
         final MOS6502 localCpu = new MOS6502(bus, env);
+        when(bus.fetch()).thenReturn(MOS6502OpCode.NOP_IMP.getId());
         localCpu.setIRQLine(true);
         localCpu.signalNMI();
 
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 2 + 7; i++) { //NOP polls both, then the 7-cycle sequence
             localCpu.tick();
         }
 
