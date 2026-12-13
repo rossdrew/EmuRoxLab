@@ -41,7 +41,7 @@ class ScreenReportingTestRomTest {
             "4.vbl_clear_timing.nes | 0 | PASSED",
             "5.nmi_suppression.nes  | 3 | FAILED #3",
             "6.nmi_disable.nes      | 2 | FAILED #2",
-            "7.nmi_timing.nes       | 2 | FAILED #2"
+            "7.nmi_timing.nes       | 7 | FAILED #7"
     })
     void vblNmiTimingReportsTodaysResult(final String rom, final int status, final String text) throws Exception {
         BlarggRomRunner.assertReports("vbl_nmi_timing/" + rom, status, text, TICK_BUDGET);
