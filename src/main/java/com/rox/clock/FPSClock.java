@@ -13,7 +13,7 @@ import java.util.List;
  *
  * XXX: This cannot deal with fractional FPS such as that of the GameBoy
  */
-public class FPSClock implements Clock, AutoCloseable {
+public final class FPSClock implements Clock, AutoCloseable {
     /** Number of clock ticks per second **/
     private final long HZ;
     /** Number of frames per second at the user level */
@@ -26,29 +26,17 @@ public class FPSClock implements Clock, AutoCloseable {
      * then carries on at normal speed rather than fast-forwarding through everything it missed.
      */
     static final int MAX_CATCH_UP_FRAMES = 2;
-    /** The number of approximate ticks per frame */
-    private final long TICKS_PER_FRAME;
-
-    private final long TICKS_REMAINDER_PER_FRAME;
+    /** Whole ticks every frame gets; {@link #LEFTOVER_TICKS_PER_SECOND} frames a second get one more */
+    private final long MIN_TICKS_PER_FRAME;
+    /** Ticks a second left after {@link #MIN_TICKS_PER_FRAME} - spread over the frames, one each, via {@link #tickRemainderBuffer} */
+    private final long LEFTOVER_TICKS_PER_SECOND;
     private final TimeSource timeSource;
     private final Sleeper sleeper;
 
     /** List of subscribers to this {@link Clock}s <cc>tick()</cc> events **/
     private final List<ClockWatcher> listeners = new ArrayList<>();
 
-    private volatile boolean running = false;
-
-    //pause()/resume() handshake with run()'s loop - both guarded by pauseLock. pauseRequested is also
-    //volatile so run() can check it every tick without taking the lock in the common, unpaused case
-    private final Object pauseLock = new Object();
-    private volatile boolean pauseRequested = false;
-    private boolean parked = false;
-    /** {@link #prepareToRun()} called and {@link #run()} not yet begun - guarded by pauseLock. */
-    private boolean runPrepared = false;
-    /** A {@link #stop()} arrived while {@link #runPrepared} - guarded by pauseLock. */
-    private boolean runCancelled = false;
-    /** {@link #run()} is executing - guarded by pauseLock. */
-    private boolean inRun = false;
+    private final RunControl control = new RunControl();
 
     /** See {@link #setSpeed} - read by the run loop, so volatile. */
     private volatile double speed = 1;
@@ -65,8 +53,8 @@ public class FPSClock implements Clock, AutoCloseable {
         HZ = hz;
         FPS = framesPerSecond;
         FRAME_TIME_NS = 1_000_000_000L / FPS;
-        TICKS_PER_FRAME = HZ / FPS;
-        TICKS_REMAINDER_PER_FRAME = HZ % FPS;
+        MIN_TICKS_PER_FRAME = HZ / FPS;
+        LEFTOVER_TICKS_PER_SECOND = HZ % FPS;
         frameTimeNs = FRAME_TIME_NS;
 
         this.timeSource = timeSource;
@@ -81,8 +69,8 @@ public class FPSClock implements Clock, AutoCloseable {
      * @return the number of ticks this frame
      */
     long ticksThisFrame(){
-        long ticks = TICKS_PER_FRAME;
-        tickRemainderBuffer += TICKS_REMAINDER_PER_FRAME;
+        long ticks = MIN_TICKS_PER_FRAME;
+        tickRemainderBuffer += LEFTOVER_TICKS_PER_SECOND;
         if (tickRemainderBuffer >= FPS) {
             ticks++;
             tickRemainderBuffer -= FPS;
@@ -94,27 +82,12 @@ public class FPSClock implements Clock, AutoCloseable {
      * Start the execution of this {@link Clock}
      */
     public void run(){
-        synchronized (pauseLock){
-            if (running){
-                throw new IllegalStateException("Clock already running");
-            }
-            final boolean cancelled = runCancelled;
-            runPrepared = false;
-            runCancelled = false;
-            if (cancelled){
-                return;
-            }
-            running = true;
-            inRun = true;
-        }
-        try {
-            runLoop();
-        } finally {
-            //however the loop ended (stop(), an interrupt, a listener throwing), release a pause() or
-            //stopAndWait() still waiting on it
-            synchronized (pauseLock){
-                inRun = false;
-                stop();
+        if (control.begin()){
+            try {
+                runLoop();
+            } finally {
+                //however the loop ended (stop(), an interrupt, a listener throwing)
+                control.end();
             }
         }
     }
@@ -131,11 +104,11 @@ public class FPSClock implements Clock, AutoCloseable {
     private void runLoop(){
         long frameStartTime = timeSource.nanoTime();
 
-        while (running) {
+        while (control.isRunning()) {
             runFrame();
             try {
-                if (pauseRequested){
-                    parkUntilResumed();
+                if (control.isPauseRequested()){
+                    control.parkUntilResumed();
                     // Paused time isn't lag to catch up on. Re-anchor, or throttle() would run
                     // up to MAX_CATCH_UP_FRAMES frames back to back
                     frameStartTime = timeSource.nanoTime();
@@ -144,26 +117,7 @@ public class FPSClock implements Clock, AutoCloseable {
                 }
             } catch (InterruptedException e) {
                 /* LOG */System.out.println("Encountered issues using Thread.sleep(), terminating clock!");
-                running = false;
-            }
-        }
-    }
-
-    /**
-     * Parks the {@link #run()} loop (between frames, never mid-frame) for as long as a {@link #pause()}
-     * is in effect.
-     */
-    private void parkUntilResumed() throws InterruptedException {
-        synchronized (pauseLock){
-            parked = true;
-            pauseLock.notifyAll(); //release pause()'s wait for this loop to genuinely stop ticking
-            try {
-                //no separate running check needed: stop() clears pauseRequested under this same lock
-                while (pauseRequested){
-                    pauseLock.wait();
-                }
-            } finally {
-                parked = false;
+                control.stop();
             }
         }
     }
@@ -173,7 +127,7 @@ public class FPSClock implements Clock, AutoCloseable {
      */
     void runFrame() {
         final long ticks = ticksThisFrame();
-        for (long i = 0; i < ticks && !pauseRequested; i++){
+        for (long i = 0; i < ticks && !control.isPauseRequested(); i++){
             tick();
         }
     }
@@ -187,20 +141,19 @@ public class FPSClock implements Clock, AutoCloseable {
      * as the current {@link #setSpeed speed} makes it, so a speed change applies from the next frame.
      */
     long throttle(final long frameStartTime) throws InterruptedException {
-        final long frameTime = frameTimeNs;
+        final long frameTimeSnapshot = frameTimeNs; //in case it changes mid throttle
         long now = timeSource.nanoTime();
-        final long nextFrameStartTime = frameStartTime + frameTime;
+        final long nextFrameStartTime = frameStartTime + frameTimeSnapshot;
         final long timeRemainingInFrame = nextFrameStartTime - now;
 
         if (timeRemainingInFrame > 0) {
-
             //XXX Do we want to just throw the exception here?
             sleeper.sleepFor(timeRemainingInFrame);
-            //a sleep can overrun by whole frames (a descheduled thread, a suspended machine) - measure
-            //the debt after it, or that overrun escapes the catch-up limit below
+            //a sleep can overrun by whole frames (a descheduled thread, a suspended machine).
+            // Measure the debt after it, or that overrun escapes the catch-up limit below
             now = timeSource.nanoTime();
         }
-        return Math.max(nextFrameStartTime, now - MAX_CATCH_UP_FRAMES * frameTime);
+        return Math.max(nextFrameStartTime, now - MAX_CATCH_UP_FRAMES * frameTimeSnapshot);
     }
 
     /** Paces frames {@code multiplier} times faster (or slower) than real time; each frame still runs the same ticks. */
@@ -222,14 +175,7 @@ public class FPSClock implements Clock, AutoCloseable {
      * Stop the execution of this {@link Clock}
      */
     public void stop(){
-        synchronized (pauseLock){
-            //inside the lock: run() checks for a cancel and sets running under it too
-            running = false;
-            runCancelled = runPrepared;
-            //a stale request would otherwise park a later run() straight away with nobody to resume it
-            pauseRequested = false;
-            pauseLock.notifyAll(); //release a parked run() loop, and a pause() still waiting on one
-        }
+        control.stop();
     }
 
     /**
@@ -238,28 +184,12 @@ public class FPSClock implements Clock, AutoCloseable {
      */
     @Override
     public void stopAndWait(){
-        boolean interrupted = false;
-        synchronized (pauseLock){
-            stop();
-            while (inRun){
-                try {
-                    pauseLock.wait();
-                } catch (InterruptedException e){
-                    interrupted = true;
-                }
-            }
-        }
-        if (interrupted){
-            Thread.currentThread().interrupt();
-        }
+        control.stopAndAwaitEnded();
     }
 
     @Override
     public void prepareToRun(){
-        synchronized (pauseLock){
-            runPrepared = true;
-            runCancelled = false;
-        }
+        control.prepare();
     }
 
     /**
@@ -269,23 +199,7 @@ public class FPSClock implements Clock, AutoCloseable {
      */
     @Override
     public boolean pause(){
-        boolean interrupted = false;
-        final boolean paused;
-        synchronized (pauseLock){
-            requestPause();
-            while (pauseRequested && !parked){
-                try {
-                    pauseLock.wait();
-                } catch (InterruptedException e){
-                    interrupted = true;
-                }
-            }
-            paused = parked;
-        }
-        if (interrupted){
-            Thread.currentThread().interrupt();
-        }
-        return paused;
+        return control.pauseAndAwaitParked();
     }
 
     /**
@@ -294,23 +208,16 @@ public class FPSClock implements Clock, AutoCloseable {
      */
     @Override
     public void requestPause(){
-        synchronized (pauseLock){
-            if (running || runPrepared && !runCancelled){
-                pauseRequested = true;
-            }
-        }
+        control.requestPause();
     }
 
     @Override
     public void resume(){
-        synchronized (pauseLock){
-            pauseRequested = false;
-            pauseLock.notifyAll();
-        }
+        control.resume();
     }
 
     public boolean isRunning(){
-        return running;
+        return control.isRunning();
     }
 
     public void addListener(final ClockWatcher listener){
