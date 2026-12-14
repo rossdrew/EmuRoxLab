@@ -9,8 +9,18 @@ package com.rox.cpu.mos6502;
 public record MOS6502Snapshot(int pc, int a, int x, int y, int stackPointer, int ir, int adl, int adh,
                               boolean negative, boolean signedOverflow, boolean breakFlag, boolean decimal,
                               boolean interruptDisable, boolean zero, boolean carry,
-                              boolean irqLineAsserted, boolean nmiPending) {
+                              boolean irqLineAsserted, boolean nmiPending, boolean interruptPolled) {
     private static final int BYTE = 0xFF;
+
+    /** No interrupt latched at the last poll */
+    public MOS6502Snapshot(int pc, int a, int x, int y, int stackPointer, int ir, int adl, int adh,
+                           boolean negative, boolean signedOverflow, boolean breakFlag, boolean decimal,
+                           boolean interruptDisable, boolean zero, boolean carry,
+                           boolean irqLineAsserted, boolean nmiPending){
+        this(pc, a, x, y, stackPointer, ir, adl, adh, negative, signedOverflow, breakFlag, decimal,
+                interruptDisable, zero, carry, irqLineAsserted, nmiPending, false);
+    }
+
     private static final int X_SHIFT = 8;
     private static final int Y_SHIFT = 16;
     private static final int SP_SHIFT = 24;

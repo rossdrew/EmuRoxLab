@@ -33,7 +33,7 @@ public final class SystemSnapshots {
         apu.write(0x4015, 0x0F);
         apu.write(0x4003, 0x08);
         final MOS6502Snapshot cpu = new MOS6502Snapshot(0x8123, 1, 2, 3, 0xFD, 0x4C, 0x23, 0x81,
-                true, false, true, false, true, false, true, false, true);
+                true, false, true, false, true, false, true, false, true, true);
         return new SystemSnapshot(0xDEADBEEFL, cpu, ppu.snapshot(), apu.snapshot(), ram.snapshot(), cartridge.snapshot());
     }
 }

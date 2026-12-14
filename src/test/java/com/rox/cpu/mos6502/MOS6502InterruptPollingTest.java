@@ -248,13 +248,40 @@ public class MOS6502InterruptPollingTest {
         assertEquals(HANDLER + 1, pushedReturnAddress(), "the handler's first instruction ran before the second NMI");
     }
 
+    /** Ticks for {@code cpu} to reach the handler, capped */
+    private static int ticksUntilHandler(final MOS6502 cpu){
+        int ticks = 0;
+        while (cpu.programCounter() != HANDLER && ticks < MAX_TICKS){
+            cpu.tick();
+            ticks++;
+        }
+        return ticks;
+    }
+
+    /** Ticks to the handler from where {@link #cpu} stands, with and without a snapshot/restore first */
+    private void assertRestoreKeepsTheInterruptOnTime(final int expectedTicks){
+        final MOS6502Snapshot boundary = cpu.snapshot();
+        final MOS6502 restored = new MOS6502(new Latched8BitMemoryBus(new MemoryBus8Bit(ram)));
+        restored.restore(boundary);
+
+        assertEquals(expectedTicks, ticksUntilHandler(cpu), "uninterrupted");
+        assertEquals(expectedTicks, ticksUntilHandler(restored), "restored");
+    }
+
     @Test
-    public void restoringASnapshotWithAPendingInterruptTakesItNext(){
+    public void restoringAtABoundaryKeepsAnUnpolledNmiWaitingOneInstruction(){
+        tick(2); //NOP done
         cpu.signalNMI();
-        cpu.restore(cpu.snapshot());
 
-        tick(7);
+        assertRestoreKeepsTheInterruptOnTime(2 + 7);
+    }
 
-        assertEquals(HANDLER, cpu.programCounter());
+    @Test
+    public void restoringAfterSeiKeepsTheIrqItAlreadyPolled(){
+        ram.write(0x8000, MOS6502OpCode.SEI_IMP.getId());
+        env.setIRQLine(true);
+        tick(2); //SEI polled the IRQ, then set I
+
+        assertRestoreKeepsTheInterruptOnTime(7);
     }
 }

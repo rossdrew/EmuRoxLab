@@ -150,7 +150,7 @@ public class MOS6502 implements ClockWatcher {
                 environment.getStackPointer(), environment.getIR(), environment.getADL(), environment.getADH(),
                 environment.negative, environment.signedOverflow, environment.breakFlag, environment.d,
                 environment.i, environment.zero, environment.carry,
-                environment.isIRQLineAsserted(), environment.isNMIPending());
+                environment.isIRQLineAsserted(), environment.isNMIPending(), interruptPolled);
     }
 
     /** Puts the CPU back exactly as {@code snapshot} captured it, abandoning anything part-way through. */
@@ -170,7 +170,7 @@ public class MOS6502 implements ClockWatcher {
         opsInTicksStack.clear();
         stallCycles = 0;
         inInterruptSequence = false;
-        interruptPolled = environment.hasPendingInterrupt(); //not captured; assume seen in time
+        interruptPolled = snapshot.interruptPolled();
     }
 
     /**
