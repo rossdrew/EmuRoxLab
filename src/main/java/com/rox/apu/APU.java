@@ -3,6 +3,9 @@ package com.rox.apu;
 import com.rox.clock.ClockWatcher;
 import com.rox.mem.MemoryBus;
 
+import java.util.Map;
+import java.util.function.IntConsumer;
+
 
 /**
  * NES Audio Processing Unit, mapped into $4000-$4017. Owns the frame counter and all five channels
@@ -13,40 +16,12 @@ public class APU implements ClockWatcher, MemoryBus {
     public static final int STATUS_REGISTER_ADDRESS = 0x4015;
     public static final int FRAME_COUNTER_ADDRESS = 0x4017;
 
-    private static final int PULSE1_CONTROL_ADDRESS = 0x4000;
-    private static final int PULSE1_SWEEP_ADDRESS = 0x4001;
-    private static final int PULSE1_TIMER_LOW_ADDRESS = 0x4002;
-    private static final int PULSE1_TIMER_HIGH_ADDRESS = 0x4003;
-
-    private static final int PULSE2_CONTROL_ADDRESS = 0x4004;
-    private static final int PULSE2_SWEEP_ADDRESS = 0x4005;
-    private static final int PULSE2_TIMER_LOW_ADDRESS = 0x4006;
-    private static final int PULSE2_TIMER_HIGH_ADDRESS = 0x4007;
-
-    private static final int TRIANGLE_LINEAR_COUNTER_ADDRESS = 0x4008;
-    private static final int TRIANGLE_TIMER_LOW_ADDRESS = 0x400A;
-    private static final int TRIANGLE_TIMER_HIGH_ADDRESS = 0x400B;
-
-    private static final int NOISE_CONTROL_ADDRESS = 0x400C;
-    private static final int NOISE_MODE_AND_PERIOD_ADDRESS = 0x400E;
-    private static final int NOISE_LENGTH_LOAD_ADDRESS = 0x400F;
-
-    private static final int DMC_CONTROL_ADDRESS = 0x4010;
-    private static final int DMC_DIRECT_LOAD_ADDRESS = 0x4011;
-    private static final int DMC_SAMPLE_ADDRESS_ADDRESS = 0x4012;
-    private static final int DMC_SAMPLE_LENGTH_ADDRESS = 0x4013;
-
-    private static final int PULSE1_ENABLE_BIT = 0x01;
-    private static final int PULSE2_ENABLE_BIT = 0x02;
-    private static final int TRIANGLE_ENABLE_BIT = 0x04;
-    private static final int NOISE_ENABLE_BIT = 0x08;
-    private static final int DMC_ENABLE_BIT = 0x10;
-
+    //each channel's bit in $4015: written = enabled, read = still sounding (length counter / DMC bytes left)
     private static final int PULSE1_STATUS_BIT = 0x01;
     private static final int PULSE2_STATUS_BIT = 0x02;
     private static final int TRIANGLE_STATUS_BIT = 0x04;
     private static final int NOISE_STATUS_BIT = 0x08;
-    private static final int DMC_ACTIVE_BIT = 0x10;
+    private static final int DMC_STATUS_BIT = 0x10;
     private static final int FRAME_IRQ_FLAG = 0x40;
     private static final int DMC_IRQ_FLAG = 0x80;
 
@@ -56,6 +31,8 @@ public class APU implements ClockWatcher, MemoryBus {
     private final TriangleChannel triangle;
     private final NoiseChannel noise;
     private final DMCChannel dmc;
+
+    final Map<Integer, IntConsumer> writeMappings;
 
     public APU(final MemoryBus memoryBus){
         this(new FrameSequencer(),
@@ -75,6 +52,7 @@ public class APU implements ClockWatcher, MemoryBus {
         this.triangle = triangle;
         this.noise = noise;
         this.dmc = dmc;
+
         frameSequencer.addQuarterFrameWatcher(pulse1::quarterFrameTick);
         frameSequencer.addQuarterFrameWatcher(pulse2::quarterFrameTick);
         frameSequencer.addQuarterFrameWatcher(triangle::quarterFrameTick);
@@ -83,6 +61,52 @@ public class APU implements ClockWatcher, MemoryBus {
         frameSequencer.addHalfFrameWatcher(pulse2::halfFrameTick);
         frameSequencer.addHalfFrameWatcher(triangle::halfFrameTick);
         frameSequencer.addHalfFrameWatcher(noise::halfFrameTick);
+
+        writeMappings = Map.ofEntries(
+                Map.entry(STATUS_REGISTER_ADDRESS, this::writeStatusRegister),
+                Map.entry(FRAME_COUNTER_ADDRESS, frameSequencer::writeControlRegister),
+
+                //pulse 1 control
+                Map.entry(0x4000, pulse1::writeControlRegister),
+                //pulse 1 sweep
+                Map.entry(0x4001, pulse1::writeSweepRegister),
+                //pulse 1 timer low
+                Map.entry(0x4002, pulse1::writeTimerLow),
+                //pulse 1 timer high + length load
+                Map.entry(0x4003, pulse1::writeTimerHighAndLengthLoad),
+
+                //pulse 2 control
+                Map.entry(0x4004, pulse2::writeControlRegister),
+                //pulse 2 sweep
+                Map.entry(0x4005, pulse2::writeSweepRegister),
+                //pulse 2 timer low
+                Map.entry(0x4006, pulse2::writeTimerLow),
+                //pulse 2 timer high + length load
+                Map.entry(0x4007, pulse2::writeTimerHighAndLengthLoad),
+
+                //triangle linear counter
+                Map.entry(0x4008, triangle::writeLinearCounterRegister),
+                //triangle timer low
+                Map.entry(0x400A, triangle::writeTimerLow),
+                //triangle timer high + length load
+                Map.entry(0x400B, triangle::writeTimerHighAndLengthLoad),
+
+                //noise control
+                Map.entry(0x400C, noise::writeControlRegister),
+                //noise mode + period
+                Map.entry(0x400E, noise::writeModeAndPeriod),
+                //noise length load
+                Map.entry(0x400F, noise::writeLengthLoad),
+
+                //DMC control
+                Map.entry(0x4010, dmc::writeControlRegister),
+                //DMC direct load
+                Map.entry(0x4011, dmc::writeDirectLoad),
+                //DMC sample address
+                Map.entry(0x4012, dmc::writeSampleAddress),
+                //DMC sample length
+                Map.entry(0x4013, dmc::writeSampleLength)
+        );
     }
 
     @Override
@@ -107,35 +131,7 @@ public class APU implements ClockWatcher, MemoryBus {
 
     @Override
     public void write(final int address, final int value) {
-        switch (address){
-            case STATUS_REGISTER_ADDRESS -> writeStatusRegister(value);
-            case FRAME_COUNTER_ADDRESS -> frameSequencer.writeControlRegister(value);
-
-            case PULSE1_CONTROL_ADDRESS -> pulse1.writeControlRegister(value);
-            case PULSE1_SWEEP_ADDRESS -> pulse1.writeSweepRegister(value);
-            case PULSE1_TIMER_LOW_ADDRESS -> pulse1.writeTimerLow(value);
-            case PULSE1_TIMER_HIGH_ADDRESS -> pulse1.writeTimerHighAndLengthLoad(value);
-
-            case PULSE2_CONTROL_ADDRESS -> pulse2.writeControlRegister(value);
-            case PULSE2_SWEEP_ADDRESS -> pulse2.writeSweepRegister(value);
-            case PULSE2_TIMER_LOW_ADDRESS -> pulse2.writeTimerLow(value);
-            case PULSE2_TIMER_HIGH_ADDRESS -> pulse2.writeTimerHighAndLengthLoad(value);
-
-            case TRIANGLE_LINEAR_COUNTER_ADDRESS -> triangle.writeLinearCounterRegister(value);
-            case TRIANGLE_TIMER_LOW_ADDRESS -> triangle.writeTimerLow(value);
-            case TRIANGLE_TIMER_HIGH_ADDRESS -> triangle.writeTimerHighAndLengthLoad(value);
-
-            case NOISE_CONTROL_ADDRESS -> noise.writeControlRegister(value);
-            case NOISE_MODE_AND_PERIOD_ADDRESS -> noise.writeModeAndPeriod(value);
-            case NOISE_LENGTH_LOAD_ADDRESS -> noise.writeLengthLoad(value);
-
-            case DMC_CONTROL_ADDRESS -> dmc.writeControlRegister(value);
-            case DMC_DIRECT_LOAD_ADDRESS -> dmc.writeDirectLoad(value);
-            case DMC_SAMPLE_ADDRESS_ADDRESS -> dmc.writeSampleAddress(value);
-            case DMC_SAMPLE_LENGTH_ADDRESS -> dmc.writeSampleLength(value);
-
-            default -> { }
-        }
+        writeMappings.getOrDefault(address, (ignoredAddress) -> {}).accept(value);
     }
 
     /**
@@ -143,11 +139,11 @@ public class APU implements ClockWatcher, MemoryBus {
      * clears the DMC-IRQ flag (real hardware does this regardless of the value written).
      */
     private void writeStatusRegister(final int value){
-        pulse1.setEnabled((value & PULSE1_ENABLE_BIT) != 0);
-        pulse2.setEnabled((value & PULSE2_ENABLE_BIT) != 0);
-        triangle.setEnabled((value & TRIANGLE_ENABLE_BIT) != 0);
-        noise.setEnabled((value & NOISE_ENABLE_BIT) != 0);
-        dmc.setEnabled((value & DMC_ENABLE_BIT) != 0);
+        pulse1.setEnabled((value & PULSE1_STATUS_BIT) != 0);
+        pulse2.setEnabled((value & PULSE2_STATUS_BIT) != 0);
+        triangle.setEnabled((value & TRIANGLE_STATUS_BIT) != 0);
+        noise.setEnabled((value & NOISE_STATUS_BIT) != 0);
+        dmc.setEnabled((value & DMC_STATUS_BIT) != 0);
         dmc.clearIrq();
     }
 
@@ -186,7 +182,7 @@ public class APU implements ClockWatcher, MemoryBus {
         status |= bitIf(pulse2.isLengthCounterActive(), PULSE2_STATUS_BIT);
         status |= bitIf(triangle.isLengthCounterActive(), TRIANGLE_STATUS_BIT);
         status |= bitIf(noise.isLengthCounterActive(), NOISE_STATUS_BIT);
-        status |= bitIf(dmc.isActive(), DMC_ACTIVE_BIT);
+        status |= bitIf(dmc.isActive(), DMC_STATUS_BIT);
         status |= bitIf(dmc.isIrqPending(), DMC_IRQ_FLAG);
 
         if (frameSequencer.isFrameIrqPending()) {
