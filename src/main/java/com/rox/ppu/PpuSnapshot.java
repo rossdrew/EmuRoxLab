@@ -11,7 +11,7 @@ public record PpuSnapshot(int[] oam, int[] nametableRam, int[] paletteRam, Timin
 
     /** Beam position plus the one-shot flags that hang off it. */
     public record Timing(int dot, int scanline, boolean vblankFlag, boolean previousNmiLine, boolean nmiEdgePending,
-                         boolean frameReady, boolean oamDmaPending) {
+                         boolean frameReady, boolean oamDmaPending, boolean oddFrame, boolean skipOddFrameDot) {
     }
 
     /** CPU-visible registers and their internal latches ({@code t}/{@code v}/fine X/write toggle/read buffer). */

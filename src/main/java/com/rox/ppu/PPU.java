@@ -39,9 +39,7 @@ import static com.rox.ByteUtil.BYTE_MASK;
  * dot-257/280-304 horizontal/vertical copies from {@code temporaryVramAddress} - see
  * {@link #backgroundStep()}.
  *
- * Simplifications: no odd-frame dot skip (341*262 isn't evenly divisible by 3, so the exact CPU-cycle
- * offset of vblank drifts by fractions of a cycle frame to frame - harmless here, only the dot
- * position within a frame matters). Four-screen nametable mirroring isn't modeled (see
+ * Simplifications: four-screen nametable mirroring isn't modeled (see
  * {@link Mirroring}). OAM DMA always stalls the CPU a fixed 514 cycles, not real hardware's 513 (even
  * start cycle) or 514 (odd) - no total-cycle counter exists anywhere in the CPU to detect that parity,
  * and the 1-cycle difference doesn't affect correctness, only real-hardware-exact timing.
@@ -78,6 +76,11 @@ public class PPU implements ClockWatcher, OamDmaBus {
         static final int DOTS_PER_CPU_CYCLE = 3;
         static final int VBLANK_START_SCANLINE = 241;
         static final int VBLANK_END_SCANLINE = 261;
+        static final int PRE_RENDER_SCANLINE = 261;
+        /** Odd frames with rendering on skip this pre-render dot, jumping from (339,261) to (0,0) */
+        static final int ODD_FRAME_SKIPPED_DOT = 340;
+        /** Where the odd-frame skip decides whether rendering is on - not documented, pinned by ppu_vbl_nmi 10 */
+        static final int ODD_FRAME_SKIP_SAMPLE_DOT = 338;
         static final int VBLANK_EDGE_DOT = 1;
         static final int VISIBLE_SCANLINE_MAX = 239;
 
@@ -226,6 +229,10 @@ public class PPU implements ClockWatcher, OamDmaBus {
     private int dot;
     /** 341 dots, 256 of which are visible pixels */
     private int scanline;
+    /** Toggled every frame, rendering or not - odd frames may skip a dot, see {@link #advanceDot()} */
+    private boolean oddFrame;
+    /** Decided at {@link FrameTiming#ODD_FRAME_SKIP_SAMPLE_DOT}: this odd frame skips its last pre-render dot */
+    private boolean skipOddFrameDot;
 
     private boolean vblankFlag;
     private boolean previousNmiLine;
@@ -290,13 +297,26 @@ public class PPU implements ClockWatcher, OamDmaBus {
         }
     }
 
+    /**
+     * Next dot. nesdev PPU_frame_timing: "With rendering enabled, each odd PPU frame is one PPU clock shorter
+     * than normal" - "by jumping directly from (339,261) on the pre-render scanline to (0,0)".
+     */
     private void advanceDot(){
         dot++;
+        if (scanline == FrameTiming.PRE_RENDER_SCANLINE){
+            if (dot == FrameTiming.ODD_FRAME_SKIP_SAMPLE_DOT){
+                skipOddFrameDot = oddFrame && renderingEnabled();
+            }
+            if (dot == FrameTiming.ODD_FRAME_SKIPPED_DOT && skipOddFrameDot){
+                dot = FrameTiming.DOTS_PER_SCANLINE;
+            }
+        }
         if (dot >= FrameTiming.DOTS_PER_SCANLINE){
             dot = 0;
             scanline++;
             if (scanline >= FrameTiming.SCANLINES_PER_FRAME){
                 scanline = 0;
+                oddFrame = !oddFrame;
             }
         }
         if (scanline == FrameTiming.VBLANK_START_SCANLINE && dot == FrameTiming.VBLANK_EDGE_DOT){
@@ -1011,7 +1031,7 @@ public class PPU implements ClockWatcher, OamDmaBus {
     /** Everything but the framebuffer - see {@link PpuSnapshot}. */
     public PpuSnapshot snapshot(){
         return new PpuSnapshot(oam.clone(), nametableRam.clone(), paletteRam.clone(),
-                new PpuSnapshot.Timing(dot, scanline, vblankFlag, previousNmiLine, nmiEdgePending, frameReady, oamDmaPending),
+                new PpuSnapshot.Timing(dot, scanline, vblankFlag, previousNmiLine, nmiEdgePending, frameReady, oamDmaPending, oddFrame, skipOddFrameDot),
                 new PpuSnapshot.Registers(controlRegister.rawValue(), maskRegister.rawValue(), oamAddress, writeToggle,
                         temporaryVramAddress, currentVramAddress, fineXScroll, readBuffer),
                 new PpuSnapshot.BackgroundPipeline(bgPatternShiftLow, bgPatternShiftHigh, bgAttributeShiftLow,
@@ -1062,6 +1082,8 @@ public class PPU implements ClockWatcher, OamDmaBus {
         nmiEdgePending = timing.nmiEdgePending();
         frameReady = timing.frameReady();
         oamDmaPending = timing.oamDmaPending();
+        oddFrame = timing.oddFrame();
+        skipOddFrameDot = timing.skipOddFrameDot();
 
         final PpuSnapshot.Registers registers = snapshot.registers();
         controlRegister = new PPUControlRegister(registers.control());

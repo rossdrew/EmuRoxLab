@@ -176,7 +176,7 @@ public class DebugReportWriterTest {
         final PpuSnapshot.Timing t = ppu.timing();
         final PpuSnapshot.SpritePipeline sp = ppu.sprites();
         final PpuSnapshot toggledPpu = new PpuSnapshot(ppu.oam(), ppu.nametableRam(), ppu.paletteRam(),
-                new PpuSnapshot.Timing(t.dot(), t.scanline(), true, t.previousNmiLine(), t.nmiEdgePending(), t.frameReady(), t.oamDmaPending()),
+                new PpuSnapshot.Timing(t.dot(), t.scanline(), true, t.previousNmiLine(), t.nmiEdgePending(), t.frameReady(), t.oamDmaPending(), t.oddFrame(), t.skipOddFrameDot()),
                 new PpuSnapshot.Registers(r.control(), r.mask(), r.oamAddress(), true, r.temporaryVramAddress(),
                         r.currentVramAddress(), r.fineXScroll(), r.readBuffer()),
                 ppu.background(),
