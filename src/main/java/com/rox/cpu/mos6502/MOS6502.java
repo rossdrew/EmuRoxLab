@@ -44,8 +44,8 @@ public class MOS6502 implements ClockWatcher {
     private boolean inInterruptSequence;
     /** Current instruction is a relative branch, with its own polling points */
     private boolean branchInstruction;
-    /** Cycle within the current instruction, the fetch being cycle 1 */
-    private int instructionCycle;
+    /** A taken branch has passed its 2nd cycle, which doesn't poll */
+    private boolean branchTaken;
 
     public MOS6502Environment getEnvironmentSnapshot(){
         return environment.clone();
@@ -195,32 +195,31 @@ public class MOS6502 implements ClockWatcher {
             }
             inInterruptSequence = false;
             stackMicroOperations(fetchNextOp());
-            instructionCycle = 1;
             branchInstruction = isBranch(environment.getIR());
+            branchTaken = false;
+            if (opsInTicksStack.size() == 1){
+                interruptPolled = environment.hasPendingInterrupt();
+            }
         } else {
             executeNextInstructionInStack();
             performAdditionalRequestedMicroOp();
-            instructionCycle++;
-        }
-        if (!inInterruptSequence){
-            pollInterrupts();
+            if (opsInTicksStack.size() == 1 && !inInterruptSequence){
+                pollBeforeLastCycle();
+            }
         }
     }
 
     /**
-     * Latch the interrupt lines when one cycle remains. Branches poll at the end of cycle 1 and,
-     * if taken across a page, again before the PCH fixup (OR'd) - never before a taken branch's 3rd cycle.
+     * Latch the interrupt lines with one cycle left. Branches poll at the end of cycle 1 (in {@link #tick()})
+     * and, if taken across a page, again before the PCH fixup (OR'd) - never before a taken branch's 3rd cycle.
      */
-    private void pollInterrupts() {
-        if (opsInTicksStack.size() != 1){
-            return;
-        }
+    private void pollBeforeLastCycle() {
         if (!branchInstruction){
             interruptPolled = environment.hasPendingInterrupt();
-        } else if (instructionCycle == 1){
-            interruptPolled = environment.hasPendingInterrupt();
-        } else if (instructionCycle == 3){
+        } else if (branchTaken){
             interruptPolled |= environment.hasPendingInterrupt();
+        } else {
+            branchTaken = true;
         }
     }
 
