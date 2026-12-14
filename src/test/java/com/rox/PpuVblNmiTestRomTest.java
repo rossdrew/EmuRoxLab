@@ -12,7 +12,6 @@ import org.junit.jupiter.params.provider.CsvSource;
  *
  * <ul>
  *     <li>02, 05-08: vblank flag / NMI timing off by a clock or more</li>
- *     <li>04 #11: an NMI enabled during vblank should fire after the NEXT instruction</li>
  *     <li>09, 10: odd-frame dot skip isn't modeled</li>
  * </ul>
  */
@@ -25,8 +24,8 @@ class PpuVblNmiTestRomTest {
             "01-vbl_basics.nes      | 0  | Passed",
             "02-vbl_set_time.nes    | 1  | 4103C340",
             "03-vbl_clear_time.nes  | 0  | Passed",
-            "04-nmi_control.nes     | 11 | Immediate occurence should be after NEXT instruction",
-            "05-nmi_timing.nes      | 1  | 1B41CAA0",
+            "04-nmi_control.nes     | 0  | Passed",
+            "05-nmi_timing.nes      | 1  | ACB887C4",
             "06-suppression.nes     | 1  | 3FE15516",
             "07-nmi_on_timing.nes   | 1  | 2B1F5269",
             "08-nmi_off_timing.nes  | 1  | 6CB785AD",

@@ -38,6 +38,14 @@ public class MOS6502 implements ClockWatcher {
     private MOS6502Environment environment;
     private MOS6502ALU alu;
     private int stallCycles;
+    /** Interrupt line state latched at the end of the current instruction's second-to-last cycle */
+    private boolean interruptPolled;
+    /** Running an NMI/IRQ entry sequence, which doesn't poll */
+    private boolean inInterruptSequence;
+    /** Current instruction is a relative branch, with its own polling points */
+    private boolean branchInstruction;
+    /** A taken branch has passed its 2nd cycle, which doesn't poll */
+    private boolean branchTaken;
 
     public MOS6502Environment getEnvironmentSnapshot(){
         return environment.clone();
@@ -142,7 +150,7 @@ public class MOS6502 implements ClockWatcher {
                 environment.getStackPointer(), environment.getIR(), environment.getADL(), environment.getADH(),
                 environment.negative, environment.signedOverflow, environment.breakFlag, environment.d,
                 environment.i, environment.zero, environment.carry,
-                environment.isIRQLineAsserted(), environment.isNMIPending());
+                environment.isIRQLineAsserted(), environment.isNMIPending(), interruptPolled);
     }
 
     /** Puts the CPU back exactly as {@code snapshot} captured it, abandoning anything part-way through. */
@@ -161,8 +169,14 @@ public class MOS6502 implements ClockWatcher {
         alu = new MOS6502ALU(environment); //the ALU reads/writes flags through its own environment reference
         opsInTicksStack.clear();
         stallCycles = 0;
+        inInterruptSequence = false;
+        interruptPolled = snapshot.interruptPolled();
     }
 
+    /**
+     * One CPU cycle. Interrupts are taken at an instruction boundary only if the lines were
+     * polled pending at the end of the instruction's second-to-last cycle (nesdev CPU_interrupts).
+     */
     @Override
     public void tick() {
         if (stallCycles > 0){
@@ -170,18 +184,48 @@ public class MOS6502 implements ClockWatcher {
             return;
         }
         if (opsInTicksStack.isEmpty()){
-            if (environment.hasPendingInterrupt()){
+            if (interruptPolled){
+                interruptPolled = false;
+                inInterruptSequence = true;
                 // Mirrors fetchNextOp(): the cycle that schedules the sequence also performs its first tick's work
                 stackMicroOperations(environment.consumeNMI() ? NMI_SEQUENCE : IRQ_SEQUENCE);
                 executeNextInstructionInStack();
                 performAdditionalRequestedMicroOp();
-            } else {
-                stackMicroOperations(fetchNextOp());
+                return;
+            }
+            inInterruptSequence = false;
+            stackMicroOperations(fetchNextOp());
+            branchInstruction = isBranch(environment.getIR());
+            branchTaken = false;
+            if (opsInTicksStack.size() == 1){
+                interruptPolled = environment.hasPendingInterrupt();
             }
         } else {
             executeNextInstructionInStack();
             performAdditionalRequestedMicroOp();
+            if (opsInTicksStack.size() == 1 && !inInterruptSequence){
+                pollBeforeLastCycle();
+            }
         }
+    }
+
+    /**
+     * Latch the interrupt lines with one cycle left. Branches poll at the end of cycle 1 (in {@link #tick()})
+     * and, if taken across a page, again before the PCH fixup (OR'd) - never before a taken branch's 3rd cycle.
+     */
+    private void pollBeforeLastCycle() {
+        if (!branchInstruction){
+            interruptPolled = environment.hasPendingInterrupt();
+        } else if (branchTaken){
+            interruptPolled |= environment.hasPendingInterrupt();
+        } else {
+            branchTaken = true;
+        }
+    }
+
+    /** BPL/BMI/BVC/BVS/BCC/BCS/BNE/BEQ: opcodes $10, $30 ... $F0 */
+    private static boolean isBranch(final int opcode) {
+        return (opcode & 0x1F) == 0x10;
     }
 
     private MOS6502OpCode fetchNextOp() {
