@@ -119,29 +119,29 @@ public class FPSClock implements Clock, AutoCloseable {
         }
     }
 
+    /**
+     * Until {@link #stop()}ped (or interrupted while sleeping): runs a frame, then {@link #throttle(long)}s to the next frame's start.
+     * <ul>
+     *     <li>Each deadline is the previous one plus a frame ({@link #frameTimeNs}, so speed-adjusted), not re-measured,
+     *     so Thread.sleep() oversleeping (tens-hundreds of µs) doesn't accumulate as drift: the next sleep is shortened or skipped.</li>
+     *     <li>At most {@link #MAX_CATCH_UP_FRAMES} behind; anything older is let go, see {@link #throttle(long)}.</li>
+     *     <li>Re-anchored to now after a pause, so the time spent paused isn't caught up on.</li>
+     * </ul>
+     */
     private void runLoop(){
-        //anchored to a single fixed reference point (runStartTime), not re-measured fresh each
-        //frame - Thread.sleep() (via Sleeper) routinely oversleeps its requested duration by tens to
-        //hundreds of microseconds (OS scheduler granularity), and a fresh-each-frame measurement
-        //never recovers that lost time, so it accumulates: ~10ms/s of real-time drift measured
-        //empirically, enough to exhaust a 200ms audio buffer margin in about 20 seconds. Anchoring
-        //each frame's deadline to runStartTime + frameIndex*FRAME_TIME_NS means an oversleep on one
-        //frame simply shortens (or skips) the next frame's sleep, so the schedule self-corrects
-        //instead of drifting indefinitely. How far it may fall behind is bounded, though - see
-        //MAX_CATCH_UP_FRAMES and throttle().
         long frameStartTime = timeSource.nanoTime();
 
         while (running) {
-            //XXX This could be wrapped in a executeWithinFrame(()->{})
             runFrame();
             try {
-                if (parkWhilePaused()){
-                    //however long the pause lasted, it isn't time the schedule should try to catch up
-                    //on - re-anchor rather than racing through a burst of unthrottled frames
+                if (pauseRequested){
+                    parkUntilResumed();
+                    // Paused time isn't lag to catch up on. Re-anchor, or throttle() would run
+                    // up to MAX_CATCH_UP_FRAMES frames back to back
                     frameStartTime = timeSource.nanoTime();
-                    continue;
+                } else {
+                    frameStartTime = throttle(frameStartTime);
                 }
-                frameStartTime = throttle(frameStartTime);
             } catch (InterruptedException e) {
                 /* LOG */System.out.println("Encountered issues using Thread.sleep(), terminating clock!");
                 running = false;
@@ -152,13 +152,8 @@ public class FPSClock implements Clock, AutoCloseable {
     /**
      * Parks the {@link #run()} loop (between frames, never mid-frame) for as long as a {@link #pause()}
      * is in effect.
-     *
-     * @return true if it parked at all
      */
-    private boolean parkWhilePaused() throws InterruptedException {
-        if (!pauseRequested){
-            return false;
-        }
+    private void parkUntilResumed() throws InterruptedException {
         synchronized (pauseLock){
             parked = true;
             pauseLock.notifyAll(); //release pause()'s wait for this loop to genuinely stop ticking
@@ -171,7 +166,6 @@ public class FPSClock implements Clock, AutoCloseable {
                 parked = false;
             }
         }
-        return true;
     }
 
     /**
