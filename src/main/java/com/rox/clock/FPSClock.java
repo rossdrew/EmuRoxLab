@@ -26,10 +26,10 @@ public class FPSClock implements Clock, AutoCloseable {
      * then carries on at normal speed rather than fast-forwarding through everything it missed.
      */
     static final int MAX_CATCH_UP_FRAMES = 2;
-    /** The number of approximate ticks per frame */
-    private final long TICKS_PER_FRAME;
-
-    private final long TICKS_REMAINDER_PER_FRAME;
+    /** Whole ticks every frame gets; {@link #LEFTOVER_TICKS_PER_SECOND} frames a second get one more */
+    private final long MIN_TICKS_PER_FRAME;
+    /** Ticks a second left after {@link #MIN_TICKS_PER_FRAME} - spread over the frames, one each, via {@link #tickRemainderBuffer} */
+    private final long LEFTOVER_TICKS_PER_SECOND;
     private final TimeSource timeSource;
     private final Sleeper sleeper;
 
@@ -53,8 +53,8 @@ public class FPSClock implements Clock, AutoCloseable {
         HZ = hz;
         FPS = framesPerSecond;
         FRAME_TIME_NS = 1_000_000_000L / FPS;
-        TICKS_PER_FRAME = HZ / FPS;
-        TICKS_REMAINDER_PER_FRAME = HZ % FPS;
+        MIN_TICKS_PER_FRAME = HZ / FPS;
+        LEFTOVER_TICKS_PER_SECOND = HZ % FPS;
         frameTimeNs = FRAME_TIME_NS;
 
         this.timeSource = timeSource;
@@ -69,8 +69,8 @@ public class FPSClock implements Clock, AutoCloseable {
      * @return the number of ticks this frame
      */
     long ticksThisFrame(){
-        long ticks = TICKS_PER_FRAME;
-        tickRemainderBuffer += TICKS_REMAINDER_PER_FRAME;
+        long ticks = MIN_TICKS_PER_FRAME;
+        tickRemainderBuffer += LEFTOVER_TICKS_PER_SECOND;
         if (tickRemainderBuffer >= FPS) {
             ticks++;
             tickRemainderBuffer -= FPS;
@@ -141,20 +141,19 @@ public class FPSClock implements Clock, AutoCloseable {
      * as the current {@link #setSpeed speed} makes it, so a speed change applies from the next frame.
      */
     long throttle(final long frameStartTime) throws InterruptedException {
-        final long frameTime = frameTimeNs;
+        final long frameTimeSnapshot = frameTimeNs; //in case it changes mid throttle
         long now = timeSource.nanoTime();
-        final long nextFrameStartTime = frameStartTime + frameTime;
+        final long nextFrameStartTime = frameStartTime + frameTimeSnapshot;
         final long timeRemainingInFrame = nextFrameStartTime - now;
 
         if (timeRemainingInFrame > 0) {
-
             //XXX Do we want to just throw the exception here?
             sleeper.sleepFor(timeRemainingInFrame);
-            //a sleep can overrun by whole frames (a descheduled thread, a suspended machine) - measure
-            //the debt after it, or that overrun escapes the catch-up limit below
+            //a sleep can overrun by whole frames (a descheduled thread, a suspended machine).
+            // Measure the debt after it, or that overrun escapes the catch-up limit below
             now = timeSource.nanoTime();
         }
-        return Math.max(nextFrameStartTime, now - MAX_CATCH_UP_FRAMES * frameTime);
+        return Math.max(nextFrameStartTime, now - MAX_CATCH_UP_FRAMES * frameTimeSnapshot);
     }
 
     /** Paces frames {@code multiplier} times faster (or slower) than real time; each frame still runs the same ticks. */
