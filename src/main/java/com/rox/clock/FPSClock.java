@@ -82,14 +82,13 @@ public class FPSClock implements Clock, AutoCloseable {
      * Start the execution of this {@link Clock}
      */
     public void run(){
-        if (!control.begin()){
-            return;
-        }
-        try {
-            runLoop();
-        } finally {
-            //however the loop ended (stop(), an interrupt, a listener throwing)
-            control.end();
+        if (control.begin()){
+            try {
+                runLoop();
+            } finally {
+                //however the loop ended (stop(), an interrupt, a listener throwing)
+                control.end();
+            }
         }
     }
 
