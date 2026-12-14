@@ -1,5 +1,6 @@
 package com.rox.clock;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -12,6 +13,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class RunControlTest {
     private final RunControl control = new RunControl();
 
+    /** Releases any helper still parked or waiting after a failed test */
+    @AfterEach
+    void endAnyRun(){
+        control.end();
+    }
+
+    private static Thread daemon(final Runnable body){
+        final Thread thread = new Thread(body);
+        thread.setDaemon(true);
+        return thread;
+    }
+
     private static void awaitTrue(final BooleanSupplier condition, final String what) throws InterruptedException {
         final long deadline = System.nanoTime() + 5_000_000_000L;
         while (!condition.getAsBoolean()){
@@ -23,9 +36,9 @@ class RunControlTest {
     /** A run loop on another thread that parks as soon as a pause is requested, then ends */
     private Thread startRunLoopThatParksOnce(){
         assertTrue(control.begin());
-        final Thread loop = new Thread(() -> {
+        final Thread loop = daemon(() -> {
             try {
-                while (!control.isPauseRequested()){
+                while (!control.isPauseRequested() && control.isRunning()){
                     Thread.onSpinWait();
                 }
                 control.parkUntilResumed();
@@ -199,7 +212,7 @@ class RunControlTest {
     void stopAndAwaitEndedWaitsForEnd() throws InterruptedException {
         control.begin();
         final AtomicBoolean returned = new AtomicBoolean();
-        final Thread stopper = new Thread(() -> {
+        final Thread stopper = daemon(() -> {
             control.stopAndAwaitEnded();
             returned.set(true);
         });
@@ -218,7 +231,7 @@ class RunControlTest {
     void stopAndAwaitEndedWaitsOutAnInterruptAndKeepsIt() throws InterruptedException {
         control.begin();
         final AtomicBoolean keptInterrupt = new AtomicBoolean();
-        final Thread stopper = new Thread(() -> {
+        final Thread stopper = daemon(() -> {
             control.stopAndAwaitEnded();
             keptInterrupt.set(Thread.currentThread().isInterrupted());
         });
