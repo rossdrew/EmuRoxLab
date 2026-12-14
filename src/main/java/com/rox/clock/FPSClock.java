@@ -13,7 +13,7 @@ import java.util.List;
  *
  * XXX: This cannot deal with fractional FPS such as that of the GameBoy
  */
-public class FPSClock implements Clock, AutoCloseable {
+public final class FPSClock implements Clock, AutoCloseable {
     /** Number of clock ticks per second **/
     private final long HZ;
     /** Number of frames per second at the user level */
