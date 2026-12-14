@@ -49,7 +49,7 @@ final class RunControl {
         return true;
     }
 
-    /** End of {@code run()}, however it ended: releases a {@link #pauseAndAwaitParked()} or {@link #awaitEnded()} */
+    /** End of {@code run()}, however it ended: releases a {@link #pauseAndAwaitParked()} or {@link #stopAndAwaitEnded()} */
     synchronized void end(){
         inRun = false;
         stop();
