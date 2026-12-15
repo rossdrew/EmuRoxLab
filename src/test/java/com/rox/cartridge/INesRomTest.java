@@ -170,6 +170,88 @@ public class INesRomTest {
         assertFalse(INesRom.parse(buildRom(1, 1, 0x00, identifierBits, false)).isNes2());
     }
 
+    /** A NES 2.0 ROM with the given bytes 8-15 */
+    private static byte[] buildNes2Rom(final int prgUnits, final int chrUnits, final int flags6, final int... bytes8On){
+        final byte[] fileBytes = new byte[16 + prgUnits * 16384 + chrUnits * 8192];
+        System.arraycopy(buildRom(0, 0, flags6, 0x08, false), 0, fileBytes, 0, 16);
+        fileBytes[4] = (byte) prgUnits;
+        fileBytes[5] = (byte) chrUnits;
+        for (int i = 0; i < bytes8On.length; i++){
+            fileBytes[8 + i] = (byte) bytes8On[i];
+        }
+        return fileBytes;
+    }
+
+    /** nesdev NES_2.0 byte 8: "SSSS NNNN" - "Mapper number D11..D8", "Submapper number" */
+    @Test
+    public void nes2Byte8AddsMapperBits8To11AndSubmapper(){
+        final INesRom rom = INesRom.parse(buildNes2Rom(1, 0, 0x40, 0x52)); //mapper low nibble 4, D11..D8 = 2, submapper 5
+
+        assertEquals(0x204, rom.mapperNumber());
+        assertEquals(5, rom.nes2Header().orElseThrow().submapper());
+    }
+
+    /**
+     * nesdev NES_2.0: "If the MSB nibble is $0-E, LSB and MSB together simply specify the PRG-ROM size in
+     * 16 KiB units" (byte 9 bits 0-3); CHR the same in "8 KiB units" (byte 9 bits 4-7)
+     */
+    @Test
+    public void nes2Byte9NibblesAreRomSizeMsbs(){
+        final byte[] file = buildNes2Rom(0, 0, 0x00, 0x00, 0x11);
+        final byte[] sized = Arrays.copyOf(file, 16 + 0x100 * 16384 + 0x100 * 8192);
+        final INesRom rom = INesRom.parse(sized);
+
+        assertEquals(0x100 * 16384, rom.prgRom().length);
+        assertEquals(0x100 * 8192, rom.chrRom().length);
+    }
+
+    /** nesdev NES_2.0: "If the respective nibble is $F, the exponent-multiplier notation is used." - not supported */
+    @ParameterizedTest
+    @ValueSource(ints = {0x0F, 0xF0})
+    public void nes2ExponentMultiplierSizesAreRefused(final int sizeMsbs){
+        final byte[] rom = buildNes2Rom(1, 1, 0x00, 0x00, sizeMsbs);
+
+        assertThrows(IllegalArgumentException.class, () -> INesRom.parse(rom));
+    }
+
+    /**
+     * nesdev NES_2.0 bytes 10/11: "If the shift count is zero, there is no PRG-(NV)RAM." / "If the shift count is
+     * non-zero, the actual size is" ""64 << shift count" bytes, i.e. 8192 bytes for a shift count of 7."
+     */
+    @Test
+    public void nes2Bytes10And11AreRamShiftCounts(){
+        final INesRom.Nes2Header header = INesRom.parse(buildNes2Rom(1, 0, 0x00, 0x00, 0x00, 0x70, 0x07))
+                .nes2Header().orElseThrow();
+
+        assertEquals(0, header.prgRamSize());
+        assertEquals(8192, header.prgNvramSize());
+        assertEquals(8192, header.chrRamSize());
+        assertEquals(0, header.chrNvramSize());
+    }
+
+    @Test
+    public void nes2RamShiftCountsUseTheirOwnNibble(){
+        final INesRom.Nes2Header header = INesRom.parse(buildNes2Rom(1, 0, 0x00, 0x00, 0x00, 0x21, 0x43))
+                .nes2Header().orElseThrow();
+
+        assertEquals(128, header.prgRamSize());
+        assertEquals(256, header.prgNvramSize());
+        assertEquals(512, header.chrRamSize());
+        assertEquals(1024, header.chrNvramSize());
+    }
+
+    /** iNES bytes 8-15 are unreliable (often junk) - never read as NES 2.0 fields */
+    @Test
+    public void iNesIgnoresBytes8To15(){
+        final byte[] file = buildRom(1, 1, 0x10, 0x00, false);
+        Arrays.fill(file, 8, 16, (byte) 0xFF);
+        final INesRom rom = INesRom.parse(file);
+
+        assertEquals(1, rom.mapperNumber());
+        assertEquals(16384, rom.prgRom().length);
+        assertTrue(rom.nes2Header().isEmpty());
+    }
+
     @Test
     public void acceptsFileExactlyTheHeaderSizeWithNoPrgOrChrBanks(){
         final byte[] rom = buildRom(0, 0, 0x00, 0x00, false);
