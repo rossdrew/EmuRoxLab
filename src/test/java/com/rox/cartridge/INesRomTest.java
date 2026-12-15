@@ -2,6 +2,7 @@ package com.rox.cartridge;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Arrays;
@@ -238,6 +239,35 @@ public class INesRomTest {
         assertEquals(256, header.prgNvramSize());
         assertEquals(512, header.chrRamSize());
         assertEquals(1024, header.chrNvramSize());
+    }
+
+    /**
+     * nesdev NES_2.0 byte 12 ".... ..VV" - "0: RP2C02 ("NTSC NES")", "1: RP2C07 ("Licensed PAL NES")",
+     * "2: Multiple-region", "3: UA6538 ("Dendy")"
+     */
+    @ParameterizedTest
+    @CsvSource({"0, NTSC", "1, PAL", "2, MULTIPLE_REGION", "3, DENDY"})
+    public void nes2Byte12IsCpuPpuTiming(final int value, final INesRom.CpuPpuTiming expected){
+        final INesRom rom = INesRom.parse(buildNes2Rom(1, 0, 0x00, 0x00, 0x00, 0x00, 0x00, value));
+
+        assertEquals(expected, rom.nes2Header().orElseThrow().timing());
+    }
+
+    @Test
+    public void nes2TimingIgnoresByte12UpperBits(){
+        final INesRom rom = INesRom.parse(buildNes2Rom(1, 0, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFD));
+
+        assertEquals(INesRom.CpuPpuTiming.PAL, rom.nes2Header().orElseThrow().timing());
+    }
+
+    /** In NES 2.0 byte 9 is ROM size MSBs, not the iNES TV-system bit - so bit 0 set mustn't mean PAL */
+    @Test
+    public void nes2Byte9Bit0IsNotTvSystem(){
+        final byte[] file = buildNes2Rom(0, 0, 0x00, 0x00, 0x01);
+        final INesRom rom = INesRom.parse(Arrays.copyOf(file, 16 + 0x100 * 16384));
+
+        assertEquals(INesRom.CpuPpuTiming.NTSC, rom.nes2Header().orElseThrow().timing());
+        assertEquals(0x100 * 16384, rom.prgRom().length);
     }
 
     /** iNES bytes 8-15 are unreliable (often junk) - never read as NES 2.0 fields */

@@ -22,6 +22,8 @@ public final class INesRom {
     private static final int ROM_SIZE_MSB_OFFSET = 9;
     private static final int PRG_RAM_SHIFTS_OFFSET = 10;
     private static final int CHR_RAM_SHIFTS_OFFSET = 11;
+    private static final int TIMING_OFFSET = 12;
+    private static final int TIMING_MASK = 0x03;
 
     private static final int TRAINER_BIT = 0x04;
     private static final int BATTERY_BIT = 0x02;
@@ -87,7 +89,8 @@ public final class INesRom {
 
         final Nes2Header nes2Header = nes2 ? new Nes2Header(byte8 >> 4,
                 ramSize(fileBytes[PRG_RAM_SHIFTS_OFFSET] & LOW_NIBBLE), ramSize((fileBytes[PRG_RAM_SHIFTS_OFFSET] & 0xFF) >> 4),
-                ramSize(fileBytes[CHR_RAM_SHIFTS_OFFSET] & LOW_NIBBLE), ramSize((fileBytes[CHR_RAM_SHIFTS_OFFSET] & 0xFF) >> 4)) : null;
+                ramSize(fileBytes[CHR_RAM_SHIFTS_OFFSET] & LOW_NIBBLE), ramSize((fileBytes[CHR_RAM_SHIFTS_OFFSET] & 0xFF) >> 4),
+                CpuPpuTiming.values()[fileBytes[TIMING_OFFSET] & TIMING_MASK]) : null;
 
         return new INesRom(nes2Header, mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom);
     }
@@ -163,7 +166,21 @@ public final class INesRom {
      * @param prgNvramSize battery-backed PRG-NVRAM/EEPROM, byte 10 upper nibble
      * @param chrRamSize volatile CHR-RAM, byte 11 lower nibble
      * @param chrNvramSize battery-backed CHR-NVRAM, byte 11 upper nibble
+     * @param timing byte 12 bits 0-1
      */
-    public record Nes2Header(int submapper, int prgRamSize, int prgNvramSize, int chrRamSize, int chrNvramSize) {
+    public record Nes2Header(int submapper, int prgRamSize, int prgNvramSize, int chrRamSize, int chrNvramSize,
+                             CpuPpuTiming timing) {
+    }
+
+    /** NES 2.0 byte 12 CPU/PPU timing mode, in header value order (0-3) */
+    public enum CpuPpuTiming {
+        /** RP2C02 */
+        NTSC,
+        /** RP2C07 */
+        PAL,
+        /** runs as intended on NTSC or PAL - detects the console and self-adjusts */
+        MULTIPLE_REGION,
+        /** UA6538 */
+        DENDY
     }
 }
