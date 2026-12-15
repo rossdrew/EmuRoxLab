@@ -3,9 +3,14 @@ package com.rox.cartridge;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -268,6 +273,34 @@ public class INesRomTest {
 
         assertEquals(INesRom.CpuPpuTiming.NTSC, rom.nes2Header().orElseThrow().timing());
         assertEquals(0x100 * 16384, rom.prgRom().length);
+    }
+
+    static Stream<Path> testRoms() throws IOException {
+        try (Stream<Path> files = Files.walk(Path.of("src/test/resources/roms"))){
+            return files.filter(path -> path.toString().endsWith(".nes")).sorted().toList().stream();
+        }
+    }
+
+    /** Every test ROM still parses as iNES, and the same ROM re-headed as plain NES 2.0 parses identically */
+    @ParameterizedTest
+    @MethodSource("testRoms")
+    public void existingRomsParseTheSameWithAnEquivalentNes2Header(final Path path) throws IOException {
+        final byte[] iNesFile = Files.readAllBytes(path);
+        final byte[] nes2File = iNesFile.clone();
+        nes2File[7] = (byte) ((nes2File[7] & 0xF0) | 0x08);
+        Arrays.fill(nes2File, 8, 16, (byte) 0);
+
+        final INesRom iNes = INesRom.parse(iNesFile);
+        final INesRom nes2 = INesRom.parse(nes2File);
+
+        assertFalse(iNes.isNes2());
+        assertTrue(nes2.isNes2());
+        assertEquals(iNes.mapperNumber(), nes2.mapperNumber());
+        assertEquals(iNes.isVerticalMirroring(), nes2.isVerticalMirroring());
+        assertEquals(iNes.hasBattery(), nes2.hasBattery());
+        assertEquals(iNes.hasTrainer(), nes2.hasTrainer());
+        assertArrayEquals(iNes.prgRom(), nes2.prgRom());
+        assertArrayEquals(iNes.chrRom(), nes2.chrRom());
     }
 
     /** iNES bytes 8-15 are unreliable (often junk) - never read as NES 2.0 fields */
