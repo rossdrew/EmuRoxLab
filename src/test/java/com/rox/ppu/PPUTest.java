@@ -1897,4 +1897,130 @@ public class PPUTest {
         assertThrows(IllegalArgumentException.class, () -> ppu.restore(withOneArrayTooShort(freshState, which)));
         assertRecordsEqual(before, ppu.snapshot());
     }
+
+    // --- odd-frame dot skip. nesdev PPU_frame_timing: "With rendering enabled, each odd PPU frame is one PPU
+    // clock shorter than normal" - "by jumping directly from (339,261) on the pre-render scanline to (0,0)".
+    // "The PPU has an even/odd flag that is toggled every frame, regardless of whether rendering is enabled".
+
+    /** 60000 ticks = 180000 dots: frames 0 (even) and 1 (odd), then into frame 2 */
+    private static final int TWO_FRAMES_AND_A_BIT = 60_000;
+    private static final int FRAME_DOTS = SCANLINES_PER_FRAME * DOTS_PER_SCANLINE;
+
+    private int beamPosition(){
+        return ppu.scanline() * DOTS_PER_SCANLINE + ppu.dot();
+    }
+
+    /** Puts the beam at (scanline, dot) - the last dot processed - on an odd or even frame */
+    private void placeBeam(final int scanline, final int dot, final boolean oddFrame){
+        final PpuSnapshot s = ppu.snapshot();
+        final PpuSnapshot.Timing t = s.timing();
+        ppu.restore(new PpuSnapshot(s.oam(), s.nametableRam(), s.paletteRam(),
+                new PpuSnapshot.Timing(dot, scanline, t.vblankFlag(), t.previousNmiLine(), t.nmiEdgePending(),
+                        t.frameReady(), t.oamDmaPending(), oddFrame, false),
+                s.registers(), s.background(), s.sprites()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {SHOW_BACKGROUND, SHOW_SPRITES, SHOW_BACKGROUND | SHOW_SPRITES})
+    public void oddFrameWithRenderingOnIsOneDotShort(final int mask){
+        ppu.write(PPUMASK, mask);
+
+        tick(TWO_FRAMES_AND_A_BIT);
+
+        assertEquals(3 * TWO_FRAMES_AND_A_BIT - (FRAME_DOTS + FRAME_DOTS - 1), beamPosition(),
+                "frame 0 (even) full length, frame 1 (odd) one dot short");
+    }
+
+    @Test
+    public void framesWithRenderingOffAreAllFullLength(){
+        tick(TWO_FRAMES_AND_A_BIT);
+
+        assertEquals(3 * TWO_FRAMES_AND_A_BIT - 2 * FRAME_DOTS, beamPosition());
+    }
+
+    @Test
+    public void parityTogglesWithRenderingOff(){
+        tick(FRAME_DOTS / 3 + 1); //rendering off through frame 0, now just into frame 1
+
+        assertTrue(ppu.snapshot().timing().oddFrame());
+    }
+
+    @Test
+    public void oddFrameSkipsAfterRenderingOffFrames(){
+        tick(FRAME_DOTS / 3 + 1); //frame 0 with rendering off - still counts as a frame
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+
+        tick(TWO_FRAMES_AND_A_BIT - (FRAME_DOTS / 3 + 1));
+
+        assertEquals(3 * TWO_FRAMES_AND_A_BIT - (FRAME_DOTS + FRAME_DOTS - 1), beamPosition());
+    }
+
+    @Test
+    public void evenFrameNeverSkips(){
+        placeBeam(VBLANK_END_SCANLINE, 334, false);
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+
+        tick(2); //335-337, 338-340
+
+        assertEquals(VBLANK_END_SCANLINE, ppu.scanline());
+        assertEquals(340, ppu.dot());
+    }
+
+    @Test
+    public void renderingEnabledBeforeDot338SkipsDot340(){
+        placeBeam(VBLANK_END_SCANLINE, 334, true);
+        tick(1); //335-337
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+
+        tick(1); //338 (decides), 339, then straight to (0,0)
+
+        assertEquals(0, beamPosition());
+    }
+
+    @Test
+    public void renderingEnabledAfterDot338DoesNotSkip(){
+        placeBeam(VBLANK_END_SCANLINE, 335, true);
+        tick(1); //336-338, decided with rendering off
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+
+        tick(1); //339, 340, (0,0)
+
+        assertEquals(0, beamPosition());
+        assertFalse(ppu.snapshot().timing().oddFrame(), "into the next, even, frame");
+    }
+
+    @Test
+    public void renderingDisabledBeforeDot338DoesNotSkip(){
+        placeBeam(VBLANK_END_SCANLINE, 334, true);
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+        tick(1); //335-337
+        ppu.write(PPUMASK, 0);
+
+        tick(1); //338 (decides), 339, 340
+
+        assertEquals(VBLANK_END_SCANLINE, ppu.scanline());
+        assertEquals(340, ppu.dot());
+    }
+
+    @Test
+    public void renderingDisabledAfterDot338StillSkips(){
+        placeBeam(VBLANK_END_SCANLINE, 335, true);
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+        tick(1); //336-338, decided with rendering on
+        ppu.write(PPUMASK, 0);
+
+        tick(1); //339, straight to (0,0), (0,1)
+
+        assertEquals(1, beamPosition());
+    }
+
+    @Test
+    public void restoredPpuKeepsAPendingOddFrameSkip(){
+        placeBeam(VBLANK_END_SCANLINE, 335, true);
+        ppu.write(PPUMASK, SHOW_BACKGROUND);
+        tick(1); //skip decided at 338
+        ppu.write(PPUMASK, 0);
+
+        assertRestoredPpuRunsInLockstep();
+    }
 }

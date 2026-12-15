@@ -12,7 +12,6 @@ import org.junit.jupiter.params.provider.CsvSource;
  *
  * <ul>
  *     <li>02, 05-08: vblank flag / NMI timing off by a clock or more</li>
- *     <li>09, 10: odd-frame dot skip isn't modeled</li>
  * </ul>
  */
 @Tag("testRom")
@@ -28,9 +27,9 @@ class PpuVblNmiTestRomTest {
             "05-nmi_timing.nes      | 1  | ACB887C4",
             "06-suppression.nes     | 1  | 3FE15516",
             "07-nmi_on_timing.nes   | 1  | 2B1F5269",
-            "08-nmi_off_timing.nes  | 1  | 6CB785AD",
-            "09-even_odd_frames.nes | 3  | Pattern ---BB should skip 1 clock",
-            "10-even_odd_timing.nes | 2  | Clock is skipped too soon, relative to enabling BG"
+            "08-nmi_off_timing.nes  | 1  | 4CC88927",
+            "09-even_odd_frames.nes | 0  | Passed",
+            "10-even_odd_timing.nes | 0  | Passed"
     })
     void reportsTodaysResult(final String rom, final int status, final String text) throws Exception {
         BlarggRomRunner.assertReports("ppu_vbl_nmi/rom_singles/" + rom, status, text, TICK_BUDGET);
