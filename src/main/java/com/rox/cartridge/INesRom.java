@@ -3,7 +3,7 @@ package com.rox.cartridge;
 import java.util.Arrays;
 
 /**
- * A parsed iNES (".nes") ROM file: the 16-byte header plus the PRG-ROM/CHR-ROM bytes it describes.
+ * A parsed iNES or NES 2.0 (".nes") ROM file: the 16-byte header plus the PRG-ROM/CHR-ROM bytes it describes.
  * Doesn't know anything about mapper banking behaviour - that's {@link Mapper}'s job, built from the
  * data here.
  */
@@ -17,6 +17,8 @@ public final class INesRom {
     private static final int CHR_BANKS_OFFSET = 5;
     private static final int FLAGS_6_OFFSET = 6;
     private static final int FLAGS_7_OFFSET = 7;
+    private static final int MAPPER_MSB_SUBMAPPER_OFFSET = 8;
+    private static final int ROM_SIZE_MSB_OFFSET = 9;
 
     private static final int TRAINER_BIT = 0x04;
     private static final int BATTERY_BIT = 0x02;
@@ -26,6 +28,7 @@ public final class INesRom {
     private static final int NES2_IDENTIFICATION_MASK = 0x0C;
     private static final int NES2_IDENTIFICATION_VALUE = 0x08;
 
+    private final boolean nes2;
     private final int mapperNumber;
     private final boolean verticalMirroring;
     private final boolean hasBattery;
@@ -33,8 +36,9 @@ public final class INesRom {
     private final byte[] prgRom;
     private final byte[] chrRom;
 
-    private INesRom(final int mapperNumber, final boolean verticalMirroring, final boolean hasBattery,
+    private INesRom(final boolean nes2, final int mapperNumber, final boolean verticalMirroring, final boolean hasBattery,
                      final boolean hasTrainer, final byte[] prgRom, final byte[] chrRom){
+        this.nes2 = nes2;
         this.mapperNumber = mapperNumber;
         this.verticalMirroring = verticalMirroring;
         this.hasBattery = hasBattery;
@@ -50,8 +54,9 @@ public final class INesRom {
         }
 
         final int flags7 = fileBytes[FLAGS_7_OFFSET] & 0xFF;
-        if ((flags7 & NES2_IDENTIFICATION_MASK) == NES2_IDENTIFICATION_VALUE){
-            throw new IllegalArgumentException("NES 2.0 ROMs are not supported yet - flags7 identifies this as NES 2.0");
+        final boolean nes2 = (flags7 & NES2_IDENTIFICATION_MASK) == NES2_IDENTIFICATION_VALUE;
+        if (nes2 && (fileBytes[MAPPER_MSB_SUBMAPPER_OFFSET] != 0 || fileBytes[ROM_SIZE_MSB_OFFSET] != 0)){
+            throw new IllegalArgumentException("NES 2.0 mapper/size MSBs (bytes 8-9) are not supported yet");
         }
 
         final int prgBanks = fileBytes[PRG_BANKS_OFFSET] & 0xFF;
@@ -72,7 +77,7 @@ public final class INesRom {
         final int chrSize = chrBanks * CHR_BANK_SIZE;
         final byte[] chrRom = copyRange(fileBytes, offset, chrSize, "CHR-ROM");
 
-        return new INesRom(mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom);
+        return new INesRom(nes2, mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom);
     }
 
     private static boolean hasMagic(final byte[] fileBytes){
@@ -85,6 +90,11 @@ public final class INesRom {
                     + " at offset " + offset + ", file is only " + fileBytes.length + " bytes");
         }
         return Arrays.copyOfRange(fileBytes, offset, offset + length);
+    }
+
+    /** Whether the header is NES 2.0 (flags7 bits 2-3 = {@code 10}) rather than iNES */
+    public boolean isNes2(){
+        return nes2;
     }
 
     public int mapperNumber(){

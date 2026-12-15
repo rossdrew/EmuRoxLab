@@ -148,13 +148,26 @@ public class INesRomTest {
         assertThrows(IllegalArgumentException.class, () -> INesRom.parse(new byte[8]));
     }
 
+    /**
+     * nesdev NES_2.0: "the byte at offset 7 has bit 2 clear and bit 3 set";
+     * "Bytes 0-7 have the same meaning as in iNES"
+     */
     @Test
-    public void rejectsNes2FormatHeaders(){
-        //flags7 bits 2-3 = 0b10 identifies NES 2.0 - here also carrying a mapper high nibble (0x10)
-        //that iNES 1.0 parsing would otherwise fold straight into a truncated, wrong mapper number
-        final byte[] rom = buildRom(1, 1, 0x00, 0x18, false);
+    public void flags7Identifier10IsNes2AndBytes0To7ReadAsINes(){
+        final INesRom rom = INesRom.parse(buildRom(2, 1, 0x13, 0x18, true)); //mapper $13, vertical, battery
 
-        assertThrows(IllegalArgumentException.class, () -> INesRom.parse(rom));
+        assertTrue(rom.isNes2());
+        assertEquals(0x11, rom.mapperNumber());
+        assertTrue(rom.isVerticalMirroring());
+        assertTrue(rom.hasBattery());
+        assertEquals(2 * 16384, rom.prgRom().length);
+        assertEquals(8192, rom.chrRom().length);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x00, 0x04, 0x0C})
+    public void anyOtherFlags7IdentifierIsINes(final int identifierBits){
+        assertFalse(INesRom.parse(buildRom(1, 1, 0x00, identifierBits, false)).isNes2());
     }
 
     @Test
