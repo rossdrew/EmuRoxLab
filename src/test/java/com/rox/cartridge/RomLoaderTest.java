@@ -3,6 +3,9 @@ package com.rox.cartridge;
 import com.rox.TestRoms;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -64,6 +67,48 @@ public class RomLoaderTest {
 
         assertEquals(0x77, cartridge.read(0x8000));
         assertEquals(Mirroring.SINGLE_SCREEN_UPPER, cartridge.nametableMirroring());
+    }
+
+    /** A 32KB-PRG ROM with an NES 2.0 header (flags 7 bits 2-3 = 10) and byte 8's "SSSS" submapper nibble */
+    private static byte[] nes2MapperRom(final int mapperNumber, final int submapper){
+        final byte[] fileBytes = TestRoms.mapper(mapperNumber).prgSize(0x8000).prg(0, 0x77).bytes(); //32KB: AxROM's bank size
+        fileBytes[7] |= 0x08;
+        fileBytes[8] = (byte) (submapper << 4);
+        return fileBytes;
+    }
+
+    /** nesdev NES_2.0_submappers: "Submapper 0 represents the default iNES behavour" */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 4, 7})
+    public void nes2SubmapperZeroLoadsLikeINes(final int mapperNumber){
+        final Cartridge cartridge = RomLoader.fromBytes(nes2MapperRom(mapperNumber, 0));
+
+        assertEquals(0x77, cartridge.read(0x8000));
+    }
+
+    /** nesdev AxROM: "Submapper 1: No bus conflicts" - what AxromMapper emulates */
+    @Test
+    public void axromSubmapperOneLoads(){
+        final Cartridge cartridge = RomLoader.fromBytes(nes2MapperRom(7, 1));
+
+        assertEquals(0x77, cartridge.read(0x8000));
+    }
+
+    /**
+     * nesdev NES_2.0_submappers / AxROM / MMC1:
+     * <ul>
+     *   <li>7.2: "AND-type bus conflicts"</li>
+     *   <li>1.5: "fixed 32k PRG ROM with no banking support"</li>
+     *   <li>4.1 MMC6, 4.3 MC-ACC, 4.4 NEC MMC3, 4.5 T9552</li>
+     * </ul>
+     */
+    @ParameterizedTest
+    @CsvSource({"7,2", "1,5", "4,1", "4,3", "4,4", "4,5", "0,1"})
+    public void unemulatedSubmapperThrowsWithMapperAndSubmapperInTheMessage(final int mapperNumber, final int submapper){
+        final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> RomLoader.fromBytes(nes2MapperRom(mapperNumber, submapper)));
+
+        assertEquals("Unsupported submapper: " + mapperNumber + "." + submapper, exception.getMessage());
     }
 
     @Test
