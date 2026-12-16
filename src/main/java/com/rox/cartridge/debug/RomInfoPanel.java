@@ -12,16 +12,15 @@ import java.awt.Font;
 import java.util.Map;
 
 /**
- * Plain-text dump of a loaded ROM's header metadata (mapper, PRG/CHR size, mirroring, battery,
- * trainer) plus whatever bank/IRQ state {@link Cartridge#debugState()} reports for the current
- * mapper. This project is NTSC-hardcoded throughout (no PAL support), and the iNES 1.0 header has no
- * reliable region field of its own, so region is shown as a fixed label rather than parsed.
+ * Plain-text dump of a loaded ROM's header metadata (format, mapper, PRG/CHR size, mirroring, battery,
+ * trainer, timing) plus whatever bank/IRQ state {@link Cartridge#debugState()} reports for the current
+ * mapper. Timing is what a NES 2.0 header claims; emulation is still NTSC-only, so region stays fixed.
  */
 final class RomInfoPanel extends JPanel {
     private static final int TEXT_COLUMNS = 50;
-    //7 header lines (mapper/PRG/CHR/mirroring/battery/trainer/region) + 1 blank separator +
+    //9 header lines (header/mapper/PRG/CHR/mirroring/battery/trainer/timing/region) + 1 blank separator +
     //1 mapper-state heading line, plus one row per debugState() entry appended below it
-    private static final int FIXED_ROW_COUNT = 9;
+    private static final int FIXED_ROW_COUNT = 11;
 
     private final Cartridge cartridge;
     private final JTextArea text;
@@ -51,20 +50,30 @@ final class RomInfoPanel extends JPanel {
 
         text.setText(String.format(
                 """
+                Header:     %s
                 Mapper:     %d (%s)
                 PRG-ROM:    %d KB
                 CHR-ROM:    %d KB
                 Mirroring:  %s
                 Battery:    %s
                 Trainer:    %s
+                Timing:     %s
                 Region:     NTSC (hardcoded)
 
                 %s
                 """,
-                rom.mapperNumber(), MapperNames.nameOf(rom.mapperNumber()),
+                headerFormat(rom), rom.mapperNumber(), MapperNames.nameOf(rom.mapperNumber()),
                 rom.prgRom().length / 1024, rom.chrRom().length / 1024,
-                cartridge.nametableMirroring(), rom.hasBattery(), rom.hasTrainer(),
+                cartridge.nametableMirroring(), rom.hasBattery(), rom.hasTrainer(), timing(rom),
                 mapperState
         ));
+    }
+
+    static String headerFormat(final INesRom rom){
+        return rom.nes2Header().map(header -> "NES 2.0 (submapper " + header.submapper() + ")").orElse("iNES");
+    }
+
+    static String timing(final INesRom rom){
+        return rom.nes2Header().map(header -> header.timing().toString()).orElse("not in header");
     }
 }
