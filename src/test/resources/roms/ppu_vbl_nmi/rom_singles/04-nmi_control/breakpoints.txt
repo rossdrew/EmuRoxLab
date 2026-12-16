@@ -1,2 +1,0 @@
-# EmuRoxLab breakpoints - one per line: break $ADDR | watch $ADDR READ|WRITE|ACCESS
-watch $2000 WRITE

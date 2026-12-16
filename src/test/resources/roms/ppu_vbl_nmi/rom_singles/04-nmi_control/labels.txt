@@ -1,2 +1,0 @@
-# EmuRoxLab memory labels: '<address> <name>' or '<start>-<end> <name>', hex addresses. Comments aren't kept when saved from the Watch window.
-$2000 PPUCTRL
