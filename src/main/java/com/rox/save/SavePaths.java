@@ -17,6 +17,7 @@ public final class SavePaths {
     private static final String LIVE_SAVE_FILE_NAME = "latest.sav";
     private static final String LABELS_FILE_NAME = "labels.txt";
     private static final String BREAKPOINTS_FILE_NAME = "breakpoints.txt";
+    private static final String REGION_FILE_NAME = "region.txt";
     private static final String DEBUG_SNAPSHOT_PREFIX = "debug-snapshot-";
     private static final DateTimeFormatter DEBUG_SNAPSHOT_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
@@ -47,6 +48,11 @@ public final class SavePaths {
     /** Where a ROM's breakpoints and watches are kept between loads - see {@code BreakpointFile}. */
     public static Path breakpointsFile(final Path romPath){
         return saveDirectory(romPath).resolve(BREAKPOINTS_FILE_NAME);
+    }
+
+    /** The ROM's System > Region choice, when not Auto - see {@code com.rox.region.RegionOverrideFile}. */
+    public static Path regionFile(final Path romPath){
+        return saveDirectory(romPath).resolve(REGION_FILE_NAME);
     }
 
     /** {@code debug-snapshot-<yyyyMMdd-HHmmss>} - names both a flagged issue's folder and the {@code .sav} inside it. */
