@@ -40,7 +40,7 @@ class GameSwitcherTest {
     }
 
     private GameSession start(final Path rom, final Cartridge cartridge) throws LineUnavailableException {
-        return GameSession.start(rom, cartridge, c -> {
+        return GameSession.start(rom, cartridge, (c, region) -> {
             final NES nes = BlockingNes.create();
             built.add(nes);
             return nes;

@@ -19,6 +19,7 @@ import com.rox.input.ControllerConfigLoader;
 import com.rox.input.ControllerConfiguration;
 import com.rox.input.KeyboardController;
 import com.rox.region.Region;
+import com.rox.region.RegionChoice;
 import com.rox.region.RegionOverrideFile;
 import com.rox.save.SavePaths;
 import com.rox.roundabout.timing.FrameTimes;
@@ -104,7 +105,7 @@ public final class RomVideoSmokeDemo {
         this.videoOutput = videoOutput;
         this.frameTimings = frameTimings;
         this.switcher = new GameSwitcher(RomLoader::load,
-                (rom, cartridge) -> GameSession.start(rom, cartridge, c -> new NES(videoOutput, controllers, c), startPaused),
+                (rom, cartridge) -> GameSession.start(rom, cartridge, (c, region) -> new NES(videoOutput, controllers, c, region), startPaused),
                 new GameSwitcher.Listener(){
                     @Override
                     public void closing(final GameSession session){
@@ -361,10 +362,12 @@ public final class RomVideoSmokeDemo {
             debugger.replacePanels(panels);
         }
         gameItems.forEach(item -> item.setEnabled(true));
-        videoOutput.showGame(session.romPath().getFileName().toString());
+        final RegionChoice region = session.region();
+        videoOutput.showGame(session.romPath().getFileName() + " - " + region.region() + " (" + region.source() + ")");
         if (startPaused){
             videoOutput.showStatus("paused at power on - resume from Debug > CPU state");
         }
+        region.warning().ifPresent(videoOutput::showStatus);
         if (reopenRoundabout || firstGame && Boolean.getBoolean("roundabout.open")){
             openRoundabout(session);
         }
