@@ -2,6 +2,7 @@ package com.rox.cartridge.debug;
 
 import com.rox.cartridge.Cartridge;
 import com.rox.cartridge.INesRom;
+import com.rox.region.RegionChoice;
 
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
@@ -14,7 +15,7 @@ import java.util.Map;
 /**
  * Plain-text dump of a loaded ROM's header metadata (format, mapper, PRG/CHR size, mirroring, battery,
  * trainer, timing) plus whatever bank/IRQ state {@link Cartridge#debugState()} reports for the current
- * mapper. Timing is what a NES 2.0 header claims; emulation is still NTSC-only, so region stays fixed.
+ * mapper. Timing is what a NES 2.0 header claims; region is what the game runs as (still with NTSC timing).
  */
 final class RomInfoPanel extends JPanel {
     private static final int TEXT_COLUMNS = 50;
@@ -23,10 +24,12 @@ final class RomInfoPanel extends JPanel {
     private static final int FIXED_ROW_COUNT = 11;
 
     private final Cartridge cartridge;
+    private final RegionChoice region;
     private final JTextArea text;
 
-    RomInfoPanel(final Cartridge cartridge){
+    RomInfoPanel(final Cartridge cartridge, final RegionChoice region){
         this.cartridge = cartridge;
+        this.region = region;
         this.text = new JTextArea(FIXED_ROW_COUNT + cartridge.debugState().size(), TEXT_COLUMNS);
         setLayout(new BorderLayout());
         text.setEditable(false);
@@ -58,15 +61,20 @@ final class RomInfoPanel extends JPanel {
                 Battery:    %s
                 Trainer:    %s
                 Timing:     %s
-                Region:     NTSC (hardcoded)
+                Region:     %s
 
                 %s
                 """,
                 headerFormat(rom), rom.mapperNumber(), MapperNames.nameOf(rom.mapperNumber()),
                 rom.prgRom().length / 1024, rom.chrRom().length / 1024,
-                cartridge.nametableMirroring(), rom.hasBattery(), rom.hasTrainer(), timing(rom),
+                cartridge.nametableMirroring(), rom.hasBattery(), rom.hasTrainer(), timing(rom), region(region),
                 mapperState
         ));
+    }
+
+    /** e.g. "PAL (filename)", plus any warning */
+    static String region(final RegionChoice region){
+        return region.region() + " (" + region.source() + ")" + region.warning().map(warning -> " - " + warning).orElse("");
     }
 
     static String headerFormat(final INesRom rom){

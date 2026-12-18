@@ -14,6 +14,7 @@ import com.rox.time.ThreadSleeper;
 import com.rox.input.Controller;
 import com.rox.input.ControllerConfiguration;
 import com.rox.ppu.PpuSnapshot;
+import com.rox.region.Region;
 import com.rox.save.SystemSnapshot;
 import com.rox.video.VideoOutput;
 import org.junit.jupiter.api.Test;
@@ -1023,6 +1024,18 @@ public class NESTest {
         }
 
         assertEquals(1234, nes.tickRateMonitor().ticks());
+    }
+
+    @Test
+    public void aNesIsNtscUnlessToldOtherwise(){
+        assertEquals(Region.NTSC, new NES(mock(AudioOutput.class), blankCartridge()).region());
+    }
+
+    @Test
+    public void aNesRemembersItsRegion(){
+        final NES nes = new NES(mock(AudioOutput.class), VideoOutput.NO_OP, ControllerConfiguration.NONE, blankCartridge(), Region.PAL);
+
+        assertEquals(Region.PAL, nes.region());
     }
 
     @Test

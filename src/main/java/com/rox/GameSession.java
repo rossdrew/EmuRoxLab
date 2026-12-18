@@ -3,6 +3,10 @@ package com.rox;
 import com.rox.cartridge.Cartridge;
 import com.rox.debug.breakpoints.BreakpointFile;
 import com.rox.debug.breakpoints.Breakpoints;
+import com.rox.region.Region;
+import com.rox.region.RegionChoice;
+import com.rox.region.RegionDetector;
+import com.rox.region.RegionOverrideFile;
 import com.rox.save.BatterySaveManager;
 import com.rox.save.SavePaths;
 
@@ -17,20 +21,23 @@ import java.util.List;
  * close then one start - like swapping a cartridge with the power off.
  */
 final class GameSession {
-    /** Builds the {@link NES} for a cartridge. */
+    /** Builds the {@link NES} for a cartridge, as a console of {@code region}. */
     @FunctionalInterface
     interface NesFactory {
-        NES create(Cartridge cartridge) throws LineUnavailableException;
+        NES create(Cartridge cartridge, Region region) throws LineUnavailableException;
     }
 
     private final Path romPath;
+    private final RegionChoice region;
     private final NES nes;
     private final Thread nesThread;
     /** {@code null} unless the cartridge is battery-backed */
     private final BatterySaveManager batterySaver;
 
-    private GameSession(final Path romPath, final NES nes, final Thread nesThread, final BatterySaveManager batterySaver){
+    private GameSession(final Path romPath, final RegionChoice region, final NES nes, final Thread nesThread,
+                        final BatterySaveManager batterySaver){
         this.romPath = romPath;
+        this.region = region;
         this.nes = nes;
         this.nesThread = nesThread;
         this.batterySaver = batterySaver;
@@ -58,9 +65,11 @@ final class GameSession {
             batterySaver = null;
         }
 
+        final RegionChoice region = RegionOverrideFile.apply(SavePaths.regionFile(romPath),
+                RegionDetector.detect(romPath.getFileName().toString(), cartridge.rom()));
         final NES nes;
         try {
-            nes = nesFactory.create(cartridge);
+            nes = nesFactory.create(cartridge, region.region());
         } catch (LineUnavailableException | RuntimeException e){
             if (batterySaver != null){
                 batterySaver.stop();
@@ -70,7 +79,7 @@ final class GameSession {
         keepBreakpoints(nes.breakpoints(), SavePaths.breakpointsFile(romPath));
         final Thread nesThread = new Thread(() -> nes.powerOn(startPaused), "nes-" + romPath.getFileName());
         nesThread.start();
-        return new GameSession(romPath, nes, nesThread, batterySaver);
+        return new GameSession(romPath, region, nes, nesThread, batterySaver);
     }
 
     /** Restores the breakpoints last set for this ROM, then saves them after every edit. */
@@ -94,6 +103,11 @@ final class GameSession {
 
     Path romPath(){
         return romPath;
+    }
+
+    /** The region the game runs as, and what chose it */
+    RegionChoice region(){
+        return region;
     }
 
     NES nes(){

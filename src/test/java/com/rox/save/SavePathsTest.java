@@ -101,4 +101,9 @@ public class SavePathsTest {
     public void labelsFileIsInTheRomsSaveDirectory(){
         assertEquals(Path.of("/roms/loz/labels.txt"), SavePaths.labelsFile(Path.of("/roms/loz.nes")));
     }
+
+    @Test
+    public void regionFileIsInTheRomsSaveDirectory(){
+        assertEquals(Path.of("/roms/loz/region.txt"), SavePaths.regionFile(Path.of("/roms/loz.nes")));
+    }
 }

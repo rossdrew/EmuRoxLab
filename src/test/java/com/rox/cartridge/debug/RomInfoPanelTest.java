@@ -1,7 +1,11 @@
 package com.rox.cartridge.debug;
 
 import com.rox.cartridge.INesRom;
+import com.rox.region.Region;
+import com.rox.region.RegionChoice;
 import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -26,5 +30,16 @@ public class RomInfoPanelTest {
 
         assertEquals("NES 2.0 (submapper 3)", RomInfoPanel.headerFormat(rom));
         assertEquals("PAL", RomInfoPanel.timing(rom));
+    }
+
+    @Test
+    public void regionShowsWhatChoseIt(){
+        assertEquals("PAL (filename)", RomInfoPanel.region(new RegionChoice(Region.PAL, RegionChoice.Source.FILENAME)));
+    }
+
+    @Test
+    public void regionShowsAnyWarning(){
+        assertEquals("PAL (header) - Dendy timing isn't emulated",
+                RomInfoPanel.region(new RegionChoice(Region.PAL, RegionChoice.Source.HEADER, Optional.of("Dendy timing isn't emulated"))));
     }
 }

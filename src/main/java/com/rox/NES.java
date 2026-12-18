@@ -17,6 +17,7 @@ import com.rox.debug.memory.MemoryEditor;
 import com.rox.input.ControllerConfiguration;
 import com.rox.mem.*;
 import com.rox.ppu.PPU;
+import com.rox.region.Region;
 import com.rox.save.SystemSnapshot;
 import com.rox.time.SystemTimeSource;
 import com.rox.time.ThreadSleeper;
@@ -96,6 +97,8 @@ public class NES {
     private boolean handTicksPaused;
     /** What the last {@link #breakpoints} stop was, until {@link #resume()}. */
     private volatile BreakHit lastHit;
+    /** The console this is - not yet used for timing, which is NTSC whatever it says */
+    private final Region region;
 
     public NES(final Cartridge cartridge) throws LineUnavailableException {
         this(new SpeakerAudioOutput(), VideoOutput.NO_OP, ControllerConfiguration.NONE, cartridge);
@@ -111,6 +114,12 @@ public class NES {
         this(new SpeakerAudioOutput(), videoOutput, controllers, cartridge);
     }
 
+    /** Like {@link #NES(VideoOutput, ControllerConfiguration, Cartridge)}, for a console of {@code region} - timing is still NTSC */
+    public NES(final VideoOutput videoOutput, final ControllerConfiguration controllers, final Cartridge cartridge,
+               final Region region) throws LineUnavailableException {
+        this(new SpeakerAudioOutput(), videoOutput, controllers, cartridge, region);
+    }
+
     NES(final AudioOutput audioOutput, final Cartridge cartridge){
         this(audioOutput, VideoOutput.NO_OP, ControllerConfiguration.NONE, cartridge);
     }
@@ -120,7 +129,12 @@ public class NES {
     }
 
     NES(final AudioOutput audioOutput, final VideoOutput videoOutput, final ControllerConfiguration controllers, final Cartridge cartridge){
-        this(audioOutput, videoOutput, controllers, cartridge, new FPSClock(CPU_HZ, 60, new SystemTimeSource(), new ThreadSleeper()));
+        this(audioOutput, videoOutput, controllers, cartridge, Region.NTSC);
+    }
+
+    NES(final AudioOutput audioOutput, final VideoOutput videoOutput, final ControllerConfiguration controllers, final Cartridge cartridge,
+        final Region region){
+        this(audioOutput, videoOutput, controllers, cartridge, new FPSClock(CPU_HZ, 60, new SystemTimeSource(), new ThreadSleeper()), region);
     }
 
     /** Test-only entry point for injecting a fake {@link Clock} - see {@code NESTest}'s race-reproducing double. */
@@ -136,6 +150,12 @@ public class NES {
     /** Test-only entry point for injecting a fake {@link Clock} alongside a real {@link ControllerConfiguration}. */
     NES(final AudioOutput audioOutput, final VideoOutput videoOutput, final ControllerConfiguration controllers,
         final Cartridge cartridge, final Clock clock){
+        this(audioOutput, videoOutput, controllers, cartridge, clock, Region.NTSC);
+    }
+
+    private NES(final AudioOutput audioOutput, final VideoOutput videoOutput, final ControllerConfiguration controllers,
+                final Cartridge cartridge, final Clock clock, final Region region){
+        this.region = region;
         this.ram = new RAM(CPU_RAM_SIZE);
         this.cartridge = cartridge;
         final MemoryBus ramBus = new MemoryBus8Bit(ram);
@@ -629,6 +649,10 @@ public class NES {
     }
 
     /** The CPU clock rate a real NTSC NES runs at - what {@link #tickRateMonitor()}'s measured rate should match. */
+    public Region region(){
+        return region;
+    }
+
     static long intendedCpuHz(){
         return CPU_HZ;
     }
