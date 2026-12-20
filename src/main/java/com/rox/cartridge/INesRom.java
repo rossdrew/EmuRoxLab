@@ -98,7 +98,7 @@ public final class INesRom {
                 ramSize(fileBytes[CHR_RAM_SHIFTS_OFFSET] & LOW_NIBBLE), ramSize((fileBytes[CHR_RAM_SHIFTS_OFFSET] & 0xFF) >> 4),
                 CpuPpuTiming.values()[fileBytes[TIMING_OFFSET] & TIMING_MASK]) : null;
 
-        final boolean iNesTvSystemIsPal = !nes2 && isClean(fileBytes) && (fileBytes[TV_SYSTEM_OFFSET] & TV_SYSTEM_PAL_BIT) != 0;
+        final boolean iNesTvSystemIsPal = !nes2 && (flags7 & NES2_IDENTIFICATION_MASK) == 0 && isClean(fileBytes) && (fileBytes[TV_SYSTEM_OFFSET] & TV_SYSTEM_PAL_BIT) != 0;
         return new INesRom(nes2Header, mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom, iNesTvSystemIsPal);
     }
 

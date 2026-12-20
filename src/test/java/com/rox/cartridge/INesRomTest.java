@@ -212,6 +212,16 @@ public class INesRomTest {
         assertFalse(INesRom.parse(dirty).iNesTvSystemIsPal());
     }
 
+    /** nesdev iNES: byte 7 AND $0C of $04 is "archaic iNES" and $0C "iNES 0.7 or archaic", where byte 9 is unused */
+    @ParameterizedTest
+    @ValueSource(ints = {0x04, 0x0C})
+    public void iNesTvSystemIsIgnoredWithoutINesIdentifier(final int flags7){
+        final byte[] archaic = buildRom(1, 0, 0, flags7, false);
+        archaic[9] = 0x01;
+
+        assertFalse(INesRom.parse(archaic).iNesTvSystemIsPal());
+    }
+
     /** byte 9 is "PRG-ROM/CHR-ROM size MSB" in NES 2.0, not TV system */
     @Test
     public void nes2HasNoINesTvSystem(){
