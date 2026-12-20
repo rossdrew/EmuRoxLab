@@ -18,6 +18,9 @@ import com.rox.input.Controller;
 import com.rox.input.ControllerConfigLoader;
 import com.rox.input.ControllerConfiguration;
 import com.rox.input.KeyboardController;
+import com.rox.region.Region;
+import com.rox.region.RegionChoice;
+import com.rox.region.RegionOverrideFile;
 import com.rox.save.SavePaths;
 import com.rox.roundabout.timing.FrameTimes;
 import com.rox.roundabout.debugger.MemoryDebugger;
@@ -46,6 +49,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
+import java.util.stream.Stream;
 
 /**
  * The game window: plays a real {@code .nes} ROM, opened from File > Open > ROM or given with
@@ -64,6 +68,7 @@ public final class RomVideoSmokeDemo {
     private static final List<String> FILE_MENU = List.of("File");
     private static final List<String> ROM_MENU = List.of("File", "Open", "ROM");
     private static final List<String> DEBUG_MENU = List.of("Debug");
+    private static final List<String> REGION_MENU = List.of("System", "Region");
     private static final int BEAM_REFRESH_MILLIS = 100;
     private static final String SHOW_BEAM_KEY = "showBeam";
 
@@ -101,7 +106,7 @@ public final class RomVideoSmokeDemo {
         this.videoOutput = videoOutput;
         this.frameTimings = frameTimings;
         this.switcher = new GameSwitcher(RomLoader::load,
-                (rom, cartridge) -> GameSession.start(rom, cartridge, c -> new NES(videoOutput, controllers, c), startPaused),
+                (rom, cartridge) -> GameSession.start(rom, cartridge, (c, region) -> new NES(videoOutput, controllers, c, region), startPaused),
                 new GameSwitcher.Listener(){
                     @Override
                     public void closing(final GameSession session){
@@ -172,6 +177,7 @@ public final class RomVideoSmokeDemo {
             SwingUtilities.invokeLater(() -> {
                 videoOutput.showGame(null);
                 app.addFileMenu();
+                app.addSystemMenu();
                 app.addDebugMenu();
                 options.rom().ifPresent(app::openRom);
             });
@@ -216,6 +222,48 @@ public final class RomVideoSmokeDemo {
         gameItems.add(videoOutput.addMenuItem(FILE_MENU, "Reload ROM", KeyStroke.getKeyStroke(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK),
                 () -> withGame(session -> openRom(session.romPath()))));
         videoOutput.onFilesDropped(files -> DroppedRom.of(files).ifPresent(this::openRom));
+    }
+
+    /** EDT only. */
+    private void addSystemMenu(){
+        videoOutput.fillMenuOnOpen(REGION_MENU, this::regionEntries);
+    }
+
+    /** System > Region: Auto or a fixed region for the loaded ROM, ticked as chosen. EDT only. */
+    private List<MenuEntry> regionEntries(){
+        final Optional<GameSession> game = switcher.current();
+        if (game.isEmpty()){
+            return List.of(MenuEntry.disabled("No game loaded"));
+        }
+        final Path regionFile = SavePaths.regionFile(game.get().romPath());
+        Optional<Region> override;
+        try {
+            override = RegionOverrideFile.load(regionFile);
+        } catch (IOException e){
+            override = Optional.empty();
+        }
+        final List<MenuEntry> entries = new ArrayList<>();
+        entries.add(new MenuEntry(tick(override.isEmpty()) + "Auto", () -> chooseRegion(game.get(), Optional.empty())));
+        for (final Region region : Region.values()){
+            entries.add(new MenuEntry(tick(override.equals(Optional.of(region))) + region.name(),
+                    () -> chooseRegion(game.get(), Optional.of(region))));
+        }
+        return entries;
+    }
+
+    private static String tick(final boolean chosen){
+        return chosen ? "\u2713 " : "    ";
+    }
+
+    /** Saves the ROM's region choice, then power-cycles it so it takes effect. EDT only. */
+    private void chooseRegion(final GameSession game, final Optional<Region> region){
+        try {
+            RegionOverrideFile.save(SavePaths.regionFile(game.romPath()), region);
+        } catch (IOException e){
+            videoOutput.showError("Couldn't save region", e.getMessage());
+            return;
+        }
+        openRom(game.romPath());
     }
 
     /** File > Open > ROM's recent ROMs, newest first, then a way to clear them. EDT only. */
@@ -315,10 +363,14 @@ public final class RomVideoSmokeDemo {
             debugger.replacePanels(panels);
         }
         gameItems.forEach(item -> item.setEnabled(true));
-        videoOutput.showGame(session.romPath().getFileName().toString());
-        if (startPaused){
-            videoOutput.showStatus("paused at power on - resume from Debug > CPU state");
-        }
+        final RegionChoice region = session.region();
+        videoOutput.showGame(session.romPath().getFileName() + " - " + region.region() + " (" + region.source() + ")");
+        final Optional<String> paused = startPaused
+                ? Optional.of("paused at power on - resume from Debug > CPU state") : Optional.empty();
+        Stream.of(paused, region.warning())
+                .flatMap(Optional::stream)
+                .reduce((first, second) -> first + "; " + second)
+                .ifPresent(videoOutput::showStatus);
         if (reopenRoundabout || firstGame && Boolean.getBoolean("roundabout.open")){
             openRoundabout(session);
         }

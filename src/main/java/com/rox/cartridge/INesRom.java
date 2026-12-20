@@ -22,6 +22,9 @@ public final class INesRom {
     private static final int ROM_SIZE_MSB_OFFSET = 9;
     private static final int PRG_RAM_SHIFTS_OFFSET = 10;
     private static final int CHR_RAM_SHIFTS_OFFSET = 11;
+    private static final int TV_SYSTEM_OFFSET = 9;
+    private static final int TV_SYSTEM_PAL_BIT = 0x01;
+    private static final int CLEAN_CHECK_START = 12;
     private static final int TIMING_OFFSET = 12;
     private static final int TIMING_MASK = 0x03;
 
@@ -45,10 +48,13 @@ public final class INesRom {
     private final boolean hasTrainer;
     private final byte[] prgRom;
     private final byte[] chrRom;
+    /** iNES byte 9 bit 0 - see {@link #iNesTvSystemIsPal()} */
+    private final boolean iNesTvSystemIsPal;
 
     private INesRom(final Nes2Header nes2Header, final int mapperNumber, final boolean verticalMirroring, final boolean hasBattery,
-                     final boolean hasTrainer, final byte[] prgRom, final byte[] chrRom){
+                     final boolean hasTrainer, final byte[] prgRom, final byte[] chrRom, final boolean iNesTvSystemIsPal){
         this.nes2Header = nes2Header;
+        this.iNesTvSystemIsPal = iNesTvSystemIsPal;
         this.mapperNumber = mapperNumber;
         this.verticalMirroring = verticalMirroring;
         this.hasBattery = hasBattery;
@@ -92,7 +98,8 @@ public final class INesRom {
                 ramSize(fileBytes[CHR_RAM_SHIFTS_OFFSET] & LOW_NIBBLE), ramSize((fileBytes[CHR_RAM_SHIFTS_OFFSET] & 0xFF) >> 4),
                 CpuPpuTiming.values()[fileBytes[TIMING_OFFSET] & TIMING_MASK]) : null;
 
-        return new INesRom(nes2Header, mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom);
+        final boolean iNesTvSystemIsPal = !nes2 && (flags7 & NES2_IDENTIFICATION_MASK) == 0 && isClean(fileBytes) && (fileBytes[TV_SYSTEM_OFFSET] & TV_SYSTEM_PAL_BIT) != 0;
+        return new INesRom(nes2Header, mapperNumber, verticalMirroring, hasBattery, hasTrainer, prgRom, chrRom, iNesTvSystemIsPal);
     }
 
     /** LSB + 4-bit MSB in bank units; the exponent-multiplier form (MSB {@code $F}) isn't supported */
@@ -106,6 +113,16 @@ public final class INesRom {
     /** NES 2.0 RAM shift count: 0 = none, else {@code 64 << shift} bytes */
     private static int ramSize(final int shift){
         return shift == 0 ? 0 : RAM_SIZE_BASE << shift;
+    }
+
+    /** nesdev iNES: "If byte 7 AND $0C = $00, and bytes 12-15 are all 0, then iNES" - otherwise ripper text, e.g. "DiskDude!" */
+    private static boolean isClean(final byte[] fileBytes){
+        for (int i = CLEAN_CHECK_START; i < HEADER_SIZE; i++){
+            if (fileBytes[i] != 0){
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean hasMagic(final byte[] fileBytes){
@@ -123,6 +140,14 @@ public final class INesRom {
     /** Whether the header is NES 2.0 (flags7 bits 2-3 = {@code 10}) rather than iNES */
     public boolean isNes2(){
         return nes2Header != null;
+    }
+
+    /**
+     * iNES byte 9 "TV system (0: NTSC; 1: PAL)" - "virtually no ROM images in circulation make use of it". False for
+     * NES 2.0 (byte 9 holds size MSBs) and for headers with text in bytes 12-15, where byte 9 is likely text too
+     */
+    public boolean iNesTvSystemIsPal(){
+        return iNesTvSystemIsPal;
     }
 
     /** NES 2.0-only header fields, empty for iNES */

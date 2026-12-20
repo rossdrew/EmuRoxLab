@@ -188,7 +188,50 @@ public class INesRomTest {
         return fileBytes;
     }
 
-    /** nesdev NES_2.0 byte 8: "SSSS NNNN" - "Mapper number D11..D8", "Submapper number" */
+    /** nesdev iNES flags 9: "TV system (0: NTSC; 1: PAL)" */
+    @Test
+    public void iNesByte9Bit0IsTvSystem(){
+        final byte[] pal = buildRom(1, 0, 0, 0, false);
+        pal[9] = 0x01;
+
+        assertTrue(INesRom.parse(pal).iNesTvSystemIsPal());
+        assertFalse(INesRom.parse(buildRom(1, 0, 0, 0, false)).iNesTvSystemIsPal());
+    }
+
+    /**
+     * nesdev iNES: "If byte 7 AND $0C = $00, and bytes 12-15 are all 0, then iNES" - "Commonly, these will be filled with
+     * "DiskDude!"", whose 's' would read as PAL
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {12, 13, 14, 15})
+    public void iNesTvSystemIsIgnoredWithTextInBytes12To15(final int textByte){
+        final byte[] dirty = buildRom(1, 0, 0, 0, false);
+        dirty[9] = 's';
+        dirty[textByte] = 'D';
+
+        assertFalse(INesRom.parse(dirty).iNesTvSystemIsPal());
+    }
+
+    /** nesdev iNES: byte 7 AND $0C of $04 is "archaic iNES" and $0C "iNES 0.7 or archaic", where byte 9 is unused */
+    @ParameterizedTest
+    @ValueSource(ints = {0x04, 0x0C})
+    public void iNesTvSystemIsIgnoredWithoutINesIdentifier(final int flags7){
+        final byte[] archaic = buildRom(1, 0, 0, flags7, false);
+        archaic[9] = 0x01;
+
+        assertFalse(INesRom.parse(archaic).iNesTvSystemIsPal());
+    }
+
+    /** byte 9 is "PRG-ROM/CHR-ROM size MSB" in NES 2.0, not TV system */
+    @Test
+    public void nes2HasNoINesTvSystem(){
+        final byte[] nes2 = new byte[16 + 0x101 * 16384]; //byte 9 = $01: PRG-ROM MSB 1, so 257 16KB units
+        System.arraycopy(buildNes2Rom(1, 0, 0, 0x00, 0x01), 0, nes2, 0, 16);
+
+        assertFalse(INesRom.parse(nes2).iNesTvSystemIsPal());
+    }
+
+        /** nesdev NES_2.0 byte 8: "SSSS NNNN" - "Mapper number D11..D8", "Submapper number" */
     @Test
     public void nes2Byte8AddsMapperBits8To11AndSubmapper(){
         final INesRom rom = INesRom.parse(buildNes2Rom(1, 0, 0x40, 0x52)); //mapper low nibble 4, D11..D8 = 2, submapper 5
