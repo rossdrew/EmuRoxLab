@@ -49,6 +49,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
+import java.util.stream.Stream;
 
 /**
  * The game window: plays a real {@code .nes} ROM, opened from File > Open > ROM or given with
@@ -364,10 +365,12 @@ public final class RomVideoSmokeDemo {
         gameItems.forEach(item -> item.setEnabled(true));
         final RegionChoice region = session.region();
         videoOutput.showGame(session.romPath().getFileName() + " - " + region.region() + " (" + region.source() + ")");
-        if (startPaused){
-            videoOutput.showStatus("paused at power on - resume from Debug > CPU state");
-        }
-        region.warning().ifPresent(videoOutput::showStatus);
+        final Optional<String> paused = startPaused
+                ? Optional.of("paused at power on - resume from Debug > CPU state") : Optional.empty();
+        Stream.of(paused, region.warning())
+                .flatMap(Optional::stream)
+                .reduce((first, second) -> first + "; " + second)
+                .ifPresent(videoOutput::showStatus);
         if (reopenRoundabout || firstGame && Boolean.getBoolean("roundabout.open")){
             openRoundabout(session);
         }
